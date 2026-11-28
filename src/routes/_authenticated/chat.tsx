@@ -9,9 +9,11 @@ import {
   ChevronDown,
   Copy,
   Download,
+  Flame,
   Globe2,
   GraduationCap,
   HelpCircle,
+  Lightbulb,
   LineChart,
   MessageSquarePlus,
   Mic,
@@ -20,9 +22,13 @@ import {
   PenLine,
   Send,
   ShieldCheck,
+  Shuffle,
+  SkipForward,
   Sliders,
   Sparkles,
+  Target,
   Trash2,
+  Trophy,
   Volume2,
   VolumeX,
   Wand2,
@@ -32,6 +38,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { ChatQuizCard } from "@/components/app/chat-quiz-card";
+import { EconMarkdown, renderInlineFormatting } from "@/components/app/econ-markdown";
 import { EconomicsDiagram } from "@/components/diagrams/economics-diagram";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,11 +51,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  evaluateChatQuizAnswer,
   sendGroundedChatMessage,
   type ChatDiagramPayload,
   type EconChatMode,
   type GroundedChatReply,
 } from "@/lib/chat.functions";
+import {
+  classifyQuizChatReply,
+  computeThreadQuizStats,
+  gradeMcqLocally,
+  prettifyEconNotation,
+  type ChatQuizAttempt,
+  type ChatQuizPayload,
+  type EconQuizFormat,
+  type QuizLetter,
+} from "@/lib/chat-quiz";
 import { cn } from "@/lib/utils";
 
 const searchSchema = z
@@ -82,6 +101,8 @@ interface ChatMessageItem {
   kbVerified?: boolean;
   sources?: GroundedChatReply["sources"];
   diagram?: ChatDiagramPayload | null;
+  quiz?: ChatQuizPayload | null;
+  quizAttempt?: ChatQuizAttempt | null;
   keyDefinition?: GroundedChatReply["keyDefinition"];
   realWorldExample?: GroundedChatReply["realWorldExample"];
   nextTopics?: string[];
@@ -131,8 +152,65 @@ const MODE_OPTIONS: Array<{
     id: "quiz",
     label: "Quiz Me",
     shortLabel: "Quiz",
-    hint: "Brief explanation followed by an active recall check",
+    hint: "Interactive MCQs & 2–4 mark Cambridge checks with instant grading",
     icon: HelpCircle,
+  },
+];
+
+const QUIZ_FORMAT_OPTIONS: Array<{
+  id: EconQuizFormat;
+  label: string;
+  hint: string;
+}> = [
+  { id: "mcq", label: "MCQ", hint: "Clickable A–D questions with instant option feedback" },
+  {
+    id: "short_answer",
+    label: "2–4 Mark",
+    hint: "Written exam questions graded against 9708 mark schemes",
+  },
+  { id: "mixed", label: "Mixed", hint: "Alternates MCQs and 2–4 mark written checks" },
+];
+
+const QUIZ_STARTER_TOPICS: Array<{
+  title: string;
+  tag: string;
+  prompt: string;
+  withDiagram?: boolean;
+}> = [
+  {
+    title: "PED & Cigarette Tax Incidence",
+    tag: "Micro · Elasticity",
+    prompt: "Quiz me on price elasticity of demand and indirect tax incidence.",
+    withDiagram: true,
+  },
+  {
+    title: "Keynesian Multiplier & Crowding Out",
+    tag: "Macro · Fiscal",
+    prompt: "Quiz me on the Keynesian multiplier and financial crowding out.",
+  },
+  {
+    title: "Monopoly & Deadweight Loss",
+    tag: "Micro · Market Structure",
+    prompt: "Quiz me with a diagram on monopoly equilibrium and deadweight welfare loss.",
+    withDiagram: true,
+  },
+  {
+    title: "Stagflation & Monetary Dilemma",
+    tag: "Macro · Policy",
+    prompt:
+      "Quiz me on cost-push inflation, stagflation, and central bank interest-rate trade-offs.",
+  },
+  {
+    title: "Tariffs vs Import Quotas",
+    tag: "Trade · Protectionism",
+    prompt: "Quiz me on the welfare effects of import tariffs vs quotas.",
+  },
+  {
+    title: "Carbon Tax & Negative Externalities",
+    tag: "Micro · Market Failure",
+    prompt:
+      "Quiz me with a diagram on negative production externalities and Pigouvian carbon taxes.",
+    withDiagram: true,
   },
 ];
 
@@ -145,7 +223,8 @@ const STARTER_PROMPTS: Array<{
   {
     title: "Marshall-Lerner & the J-Curve",
     tag: "Trade",
-    prompt: "Explain the Marshall-Lerner condition and the J-Curve simply with a diagram and real example.",
+    prompt:
+      "Explain the Marshall-Lerner condition and the J-Curve simply with a diagram and real example.",
     mode: "diagram",
   },
   {
@@ -157,36 +236,58 @@ const STARTER_PROMPTS: Array<{
   {
     title: "Price Ceilings & Black Markets",
     tag: "Micro",
-    prompt: "Explain how a binding maximum price causes a shortage and black market with a diagram.",
+    prompt:
+      "Explain how a binding maximum price causes a shortage and black market with a diagram.",
     mode: "diagram",
   },
   {
     title: "Stagflation & Central Bank Dilemma",
     tag: "Macro",
-    prompt: "Draw a custom AD/AS graph showing stagflation and explain why central banks face a trade-off.",
+    prompt:
+      "Draw a custom AD/AS graph showing stagflation and explain why central banks face a trade-off.",
     mode: "diagram",
   },
   {
     title: "Cigarette Tax Incidence & PED",
     tag: "Elasticity",
-    prompt: "Why do consumers pay most of a cigarette tax? Explain clearly with a diagram and real example.",
+    prompt:
+      "Why do consumers pay most of a cigarette tax? Explain clearly with a diagram and real example.",
     mode: "quick",
   },
   {
     title: "Keynesian Multiplier & Crowding Out",
     tag: "Fiscal",
-    prompt: "Explain the Keynesian multiplier and crowding out simply, then quiz me with one question.",
+    prompt:
+      "Explain the Keynesian multiplier and crowding out simply, then quiz me with one question.",
     mode: "quiz",
   },
 ];
 
 const EXPLORE_TOPICS = [
-  { label: "Carbon tax & negative externalities", prompt: "Explain how a carbon tax fixes negative production externalities with a diagram." },
-  { label: "Tariffs vs import quotas", prompt: "Show a tariff diagram and compare tariffs vs quotas with real-world trade cases." },
-  { label: "Short-run vs long-run Phillips curve", prompt: "Explain the short-run vs long-run Phillips curve with a diagram." },
-  { label: "Kinked demand curve in oligopoly", prompt: "Explain the kinked demand curve and price rigidity in oligopoly with a diagram." },
-  { label: "Income & substitution effects", prompt: "Explain income and substitution effects for normal vs inferior goods simply." },
-  { label: "Comparative vs absolute advantage", prompt: "Explain comparative advantage with a crisp numerical example." },
+  {
+    label: "Carbon tax & negative externalities",
+    prompt: "Explain how a carbon tax fixes negative production externalities with a diagram.",
+  },
+  {
+    label: "Tariffs vs import quotas",
+    prompt: "Show a tariff diagram and compare tariffs vs quotas with real-world trade cases.",
+  },
+  {
+    label: "Short-run vs long-run Phillips curve",
+    prompt: "Explain the short-run vs long-run Phillips curve with a diagram.",
+  },
+  {
+    label: "Kinked demand curve in oligopoly",
+    prompt: "Explain the kinked demand curve and price rigidity in oligopoly with a diagram.",
+  },
+  {
+    label: "Income & substitution effects",
+    prompt: "Explain income and substitution effects for normal vs inferior goods simply.",
+  },
+  {
+    label: "Comparative vs absolute advantage",
+    prompt: "Explain comparative advantage with a crisp numerical example.",
+  },
 ];
 
 function loadSavedThreads(): ChatThread[] {
@@ -210,280 +311,29 @@ function saveThreads(threads: ChatThread[]) {
   }
 }
 
-/**
- * Normalizes LaTeX expressions & raw underscore economics variables
- * (e.g. $S_1 \to S_2$ -> S₁ → S₂, P_max -> Pmax, Q_s -> Qs, P_black -> Pb).
- */
-function prettifyEconNotation(raw: string): string {
-  const subMap: Record<string, string> = {
-    "0": "₀",
-    "1": "₁",
-    "2": "₂",
-    "3": "₃",
-    "4": "₄",
-    "5": "₅",
-    "6": "₆",
-    "7": "₇",
-    "8": "₈",
-    "9": "₉",
-  };
-
-  const cleanMathExpr = (expr: string) =>
-    expr
-      .replace(/\\text\{([^}]+)\}/g, "$1")
-      .replace(/\\mathrm\{([^}]+)\}/g, "$1")
-      .replace(/\\to|\\rightarrow/g, "→")
-      .replace(/\\leftarrow/g, "←")
-      .replace(/\\uparrow/g, "↑")
-      .replace(/\\downarrow/g, "↓")
-      .replace(/\\Delta/g, "Δ")
-      .replace(/\\times/g, "×")
-      .replace(/\\div/g, "÷")
-      .replace(/\\infty/g, "∞")
-      .replace(/\\geq|\\ge/g, "≥")
-      .replace(/\\leq|\\le/g, "≤")
-      .replace(/\\neq/g, "≠")
-      .replace(/\\approx/g, "≈")
-      .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1 / $2)")
-      .replace(/_\{?([0-9])\}?/g, (_, d) => subMap[d] ?? d)
-      .replace(/\\([a-zA-Z]+)/g, "$1")
-      .trim();
-
-  return raw
-    .replace(/\$\$([^$]+)\$\$/g, (_, m) => cleanMathExpr(m))
-    .replace(/\$([^$\n]+)\$/g, (_, m) => cleanMathExpr(m))
-    .replace(/\bP_max\b/gi, "Pmax")
-    .replace(/\bP_min\b/gi, "Pmin")
-    .replace(/\bP_black\b/gi, "Pb")
-    .replace(/\bP_world\b/gi, "Pw")
-    .replace(/\bP_e\b/g, "Pe")
-    .replace(/\bQ_e\b/g, "Qe")
-    .replace(/\bQ_s\b/g, "Qs")
-    .replace(/\bQ_d\b/g, "Qd")
-    .replace(/\bQ_m\b/g, "Qm")
-    .replace(/\bY_fe\b/gi, "Yf")
-    .replace(/\bY_f\b/g, "Yf")
-    .replace(/\b([A-Za-z]+)_([0-9])\b/g, (_, base, d) => `${base}${subMap[d] ?? d}`);
-}
-
-/**
- * Bulletproof inline formatter:
- * 1. Protects economics star symbols (A*, P*, Q*, Y*, W*, E*, r*, u*) so they NEVER trigger markdown italic/bold.
- * 2. Renders **bold**, `code`, and *italic* cleanly.
- * 3. Strips any stray unmatched `**` or `*` so raw markdown artifacts NEVER appear on screen.
- */
-function renderInlineFormatting(raw: string): React.ReactNode[] {
-  const STAR_SENTINEL = "\uE001";
-  const normalized = prettifyEconNotation(raw).replace(
-    /\b([APQYWERru]|Band\s*A)\*(?![a-zA-Z0-9])/g,
-    `$1${STAR_SENTINEL}`,
-  );
-
-  const restoreStar = (s: string) =>
-    s
-      .replace(/\*\*/g, "") // eliminate any stray unmatched **
-      .replace(/(^|\s)\*(?=\s|$)/g, "$1") // eliminate stray isolated *
-      .replace(new RegExp(STAR_SENTINEL, "g"), "*");
-
-  const parts: React.ReactNode[] = [];
-  // Match **bold**, `code`, or proper *italic* (non-space inside)
-  const tokenRegex = /\*\*([^*]+?)\*\*|`([^`]+?)`|(?<!\w)\*([^\s*][^*]*?[^\s*]|[^\s*])\*(?!\w)/g;
-  let last = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
-
-  while ((match = tokenRegex.exec(normalized)) !== null) {
-    if (match.index > last) {
-      parts.push(restoreStar(normalized.slice(last, match.index)));
+function serializeHistoryForTutor(messages: ChatMessageItem[]) {
+  return messages.slice(-6).map((m) => {
+    if (m.role === "assistant" && m.quiz) {
+      const opts = m.quiz.options?.map((o) => `${o.id}) ${o.text}`).join(" | ") || "";
+      const status =
+        m.quizAttempt?.status === "graded"
+          ? m.quizAttempt.revealed
+            ? "Revealed"
+            : m.quizAttempt.isCorrect
+              ? `Correct (${m.quizAttempt.marksAwarded ?? 1}/${m.quizAttempt.maxMarks ?? m.quiz.marks})`
+              : `Incorrect (${m.quizAttempt.marksAwarded ?? 0}/${m.quizAttempt.maxMarks ?? m.quiz.marks})`
+          : "Unanswered";
+      const summary = `[Quiz Asked (${m.quiz.type}, ${m.quiz.marks}m): "${m.quiz.question}"${opts ? ` | Options: ${opts}` : ""}${m.quiz.correctOption ? ` | Key: ${m.quiz.correctOption}` : ""} | Student: ${status}]`;
+      return {
+        role: m.role,
+        content: `${m.content}\n${summary}`.slice(0, 2900),
+      };
     }
-    if (match[1] !== undefined) {
-      parts.push(
-        <strong key={key++} className="font-semibold text-foreground">
-          {restoreStar(match[1])}
-        </strong>,
-      );
-    } else if (match[2] !== undefined) {
-      parts.push(
-        <code
-          key={key++}
-          className="px-1.5 py-0.5 rounded bg-muted/80 border border-border/60 font-mono text-[12px] text-foreground"
-        >
-          {restoreStar(match[2])}
-        </code>,
-      );
-    } else if (match[3] !== undefined) {
-      parts.push(
-        <em key={key++} className="italic text-foreground/95">
-          {restoreStar(match[3])}
-        </em>,
-      );
-    }
-    last = match.index + match[0].length;
-  }
-
-  if (last < normalized.length) {
-    parts.push(restoreStar(normalized.slice(last)));
-  }
-  return parts;
-}
-
-function EconMarkdown({ content }: { content: string }) {
-  const lines = content.split(/\r?\n/);
-  const blocks: React.ReactNode[] = [];
-  let i = 0;
-  let key = 0;
-
-  while (i < lines.length) {
-    const trimmed = (lines[i] ?? "").trim();
-    if (!trimmed) {
-      i++;
-      continue;
-    }
-
-    if (/^---+$/.test(trimmed)) {
-      blocks.push(<hr key={key++} className="my-4 border-border/50" />);
-      i++;
-      continue;
-    }
-
-    // Markdown Table
-    if (trimmed.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1] ?? "")) {
-      const headerCells = trimmed
-        .replace(/^\||\|$/g, "")
-        .split("|")
-        .map((c) => c.trim());
-      i += 2;
-      const bodyRows: string[][] = [];
-      while (i < lines.length && (lines[i] ?? "").trim().includes("|")) {
-        bodyRows.push(
-          (lines[i] ?? "")
-            .trim()
-            .replace(/^\||\|$/g, "")
-            .split("|")
-            .map((c) => c.trim()),
-        );
-        i++;
-      }
-      blocks.push(
-        <div key={key++} className="my-3.5 overflow-x-auto rounded-xl border border-border/70">
-          <table className="w-full text-[13px] border-collapse">
-            <thead>
-              <tr className="bg-muted/40 border-b border-border/70">
-                {headerCells.map((hc, ci) => (
-                  <th key={ci} className="px-3.5 py-2 text-left font-semibold text-foreground">
-                    {renderInlineFormatting(hc)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/50">
-              {bodyRows.map((row, ri) => (
-                <tr key={ri} className="hover:bg-muted/20">
-                  {row.map((cell, ci) => (
-                    <td key={ci} className="px-3.5 py-2 text-foreground/90">
-                      {renderInlineFormatting(cell)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>,
-      );
-      continue;
-    }
-
-    // Headings
-    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
-    if (headingMatch) {
-      const text = headingMatch[2]!;
-      blocks.push(
-        <h3
-          key={key++}
-          className="text-[15px] font-bold tracking-tight text-foreground mt-4 mb-1.5 first:mt-0"
-        >
-          {renderInlineFormatting(text)}
-        </h3>,
-      );
-      i++;
-      continue;
-    }
-
-    // Blockquote
-    if (trimmed.startsWith(">")) {
-      const quoteLines: string[] = [];
-      while (i < lines.length && (lines[i] ?? "").trim().startsWith(">")) {
-        quoteLines.push((lines[i] ?? "").trim().replace(/^>\s?/, ""));
-        i++;
-      }
-      blocks.push(
-        <blockquote
-          key={key++}
-          className="my-3 border-l-2 border-primary/60 pl-3.5 py-1 text-[14px] text-foreground/90 leading-relaxed"
-        >
-          {renderInlineFormatting(quoteLines.join(" "))}
-        </blockquote>,
-      );
-      continue;
-    }
-
-    // Unordered list
-    if (/^[-*•]\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^[-*•]\s+/.test((lines[i] ?? "").trim())) {
-        items.push((lines[i] ?? "").trim().replace(/^[-*•]\s+/, ""));
-        i++;
-      }
-      blocks.push(
-        <ul key={key++} className="my-2.5 space-y-1.5 pl-5 list-disc marker:text-primary/60">
-          {items.map((it, idx) => (
-            <li key={idx} className="text-[14.5px] leading-relaxed text-foreground/90">
-              {renderInlineFormatting(it)}
-            </li>
-          ))}
-        </ul>,
-      );
-      continue;
-    }
-
-    // Ordered list
-    if (/^\d+\.\s+/.test(trimmed)) {
-      const items: string[] = [];
-      while (i < lines.length && /^\d+\.\s+/.test((lines[i] ?? "").trim())) {
-        items.push((lines[i] ?? "").trim().replace(/^\d+\.\s+/, ""));
-        i++;
-      }
-      blocks.push(
-        <ol key={key++} className="my-2.5 space-y-2 pl-5 list-decimal marker:font-semibold marker:text-primary">
-          {items.map((it, idx) => (
-            <li key={idx} className="text-[14.5px] leading-relaxed text-foreground/90">
-              {renderInlineFormatting(it)}
-            </li>
-          ))}
-        </ol>,
-      );
-      continue;
-    }
-
-    // Paragraph
-    const paraLines: string[] = [trimmed];
-    i++;
-    while (
-      i < lines.length &&
-      (lines[i] ?? "").trim() &&
-      !/^(#{1,4}\s+|[-*•]\s+|\d+\.\s+|>|---+$)/.test((lines[i] ?? "").trim())
-    ) {
-      paraLines.push((lines[i] ?? "").trim());
-      i++;
-    }
-    blocks.push(
-      <p key={key++} className="my-2.5 first:mt-0 text-[14.5px] leading-[1.7] text-foreground/90">
-        {renderInlineFormatting(paraLines.join(" "))}
-      </p>,
-    );
-  }
-
-  return <div>{blocks}</div>;
+    return {
+      role: m.role,
+      content: m.content.slice(0, 2900),
+    };
+  });
 }
 
 /**
@@ -575,7 +425,10 @@ function ChatDiagramCard({
         <div className="border-t border-border/60 bg-muted/15 px-4 sm:px-5 py-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-2">
             {diagram.walkthrough.map((step, idx) => (
-              <div key={idx} className="flex items-start gap-2 text-xs text-foreground/85 leading-relaxed">
+              <div
+                key={idx}
+                className="flex items-start gap-2 text-xs text-foreground/85 leading-relaxed"
+              >
                 <span className="size-4.5 rounded-full bg-primary/12 text-primary font-mono text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">
                   {idx + 1}
                 </span>
@@ -593,12 +446,14 @@ export function MarginalTutorPage() {
   const navigate = useNavigate();
   const search = Route.useSearch();
   const sendFn = useServerFn(sendGroundedChatMessage);
+  const gradeQuizFn = useServerFn(evaluateChatQuizAnswer);
 
   const [threads, setThreads] = useState<ChatThread[]>(() => loadSavedThreads());
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
 
   const [mode, setMode] = useState<EconChatMode>(search.mode ?? "quick");
+  const [quizFormat, setQuizFormat] = useState<EconQuizFormat>("mcq");
   const [forceGraph, setForceGraph] = useState<boolean>(false);
   const [inputMessage, setInputMessage] = useState(search.q ?? "");
   const [isSending, setIsSending] = useState(false);
@@ -614,14 +469,41 @@ export function MarginalTutorPage() {
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const dictationRecRef = useRef<any>(null);
+  const dictationRecRef = useRef<{ stop: () => void; abort: () => void } | null>(null);
   const initialQueryRanRef = useRef(false);
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === activeThreadId) ?? null,
     [threads, activeThreadId],
   );
-  const messages = activeThread?.messages ?? [];
+  const messages = useMemo(() => activeThread?.messages ?? [], [activeThread]);
+
+  const quizStats = useMemo(() => computeThreadQuizStats(messages), [messages]);
+
+  const quizNumberByMsgId = useMemo(() => {
+    const map: Record<string, number> = {};
+    let count = 0;
+    for (const m of messages) {
+      if (m.role === "assistant" && m.quiz) {
+        count++;
+        map[m.id] = count;
+      }
+    }
+    return map;
+  }, [messages]);
+
+  const activeUnansweredQuizMsg = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i]!;
+      if (m.role === "assistant" && m.quiz) {
+        if (!m.quizAttempt || m.quizAttempt.status === "unanswered") {
+          return m;
+        }
+        return null;
+      }
+    }
+    return null;
+  }, [messages]);
 
   useEffect(() => {
     saveThreads(threads);
@@ -639,9 +521,44 @@ export function MarginalTutorPage() {
       if (dictationRecRef.current) {
         try {
           dictationRecRef.current.abort();
-        } catch {}
+        } catch {
+          /* ignore speech abort error */
+        }
       }
     };
+  }, []);
+
+  const updateMessageQuizAttempt = useCallback(
+    (
+      threadId: string,
+      msgId: string,
+      updater: (prev: ChatQuizAttempt | null | undefined) => ChatQuizAttempt,
+    ) => {
+      setThreads((prev) =>
+        prev.map((t) =>
+          t.id === threadId
+            ? {
+                ...t,
+                updatedAt: new Date().toISOString(),
+                messages: t.messages.map((m) =>
+                  m.id === msgId ? { ...m, quizAttempt: updater(m.quizAttempt) } : m,
+                ),
+              }
+            : t,
+        ),
+      );
+    },
+    [],
+  );
+
+  const appendMessagesToThread = useCallback((threadId: string, newMsgs: ChatMessageItem[]) => {
+    setThreads((prev) =>
+      prev.map((t) =>
+        t.id === threadId
+          ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, ...newMsgs] }
+          : t,
+      ),
+    );
   }, []);
 
   const handleNewChat = () => {
@@ -660,24 +577,338 @@ export function MarginalTutorPage() {
   };
 
   const handleSend = useCallback(
-    async (overrideText?: string, overrideMode?: EconChatMode, overrideGraph?: boolean) => {
+    async (
+      overrideText?: string,
+      overrideMode?: EconChatMode,
+      overrideGraph?: boolean,
+      overrideQuizFormat?: EconQuizFormat,
+    ) => {
       if (isDictating && dictationRecRef.current) {
         try {
           dictationRecRef.current.stop();
-        } catch {}
+        } catch {
+          /* ignore speech stop error */
+        }
         setIsDictating(false);
       }
 
       const textToSend = (overrideText ?? inputMessage).trim();
       if (!textToSend || isSending) return;
 
-      const effectiveMode = overrideMode ?? mode;
-      const effectiveGraph = overrideGraph ?? forceGraph;
+      let outgoingText = textToSend;
+      let outgoingModeOverride = overrideMode;
+      let outgoingGraphOverride = overrideGraph;
+      let outgoingQuizFormatOverride = overrideQuizFormat;
+
+      // Smart routing when student types directly into the main chat bar while a quiz is awaiting an answer
+      if (!overrideText && !overrideMode && activeThreadId && activeUnansweredQuizMsg?.quiz) {
+        const activeQuiz = activeUnansweredQuizMsg.quiz;
+        const intent = classifyQuizChatReply(textToSend, activeQuiz);
+        const allowWrittenGrading = mode === "quiz";
+
+        if (intent.kind === "hint") {
+          setInputMessage("");
+          updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, (prev) => ({
+            ...(prev ?? { status: "unanswered" }),
+            hintUsed: true,
+          }));
+          if (activeQuiz.hint) {
+            toast.info("Hint revealed on the active question above");
+            return;
+          }
+          outgoingText = `Give me a short 1-sentence hint without revealing the answer for: "${activeQuiz.question}"`;
+          outgoingModeOverride = "quick";
+        } else if (intent.kind === "reveal") {
+          setInputMessage("");
+          const userBubble: ChatMessageItem = {
+            id: `u-${Date.now()}`,
+            role: "user",
+            content: textToSend,
+            mode,
+            timestamp: new Date().toISOString(),
+          };
+          appendMessagesToThread(activeThreadId, [userBubble]);
+          if (activeQuiz.type === "mcq" && !activeQuiz.correctOption) {
+            updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+              status: "grading",
+              revealed: true,
+            }));
+            try {
+              const graded = await gradeQuizFn({
+                data: {
+                  question: activeQuiz.question,
+                  type: activeQuiz.type,
+                  topic: activeQuiz.topic,
+                  marks: activeQuiz.marks,
+                  options: activeQuiz.options,
+                  correctOption: activeQuiz.correctOption,
+                  markSchemePoints: activeQuiz.markSchemePoints,
+                  modelAnswer: activeQuiz.modelAnswer,
+                  explanation: activeQuiz.explanation,
+                  examinerTip: activeQuiz.examinerTip,
+                  studentAnswer: "Please reveal the correct answer and explain.",
+                },
+              });
+              updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+                status: "graded",
+                revealed: true,
+                marksAwarded: 0,
+                maxMarks: 1,
+                correctOption: graded.correctOption,
+                feedback: graded.feedback,
+                modelAnswer: graded.modelAnswer,
+                examinerTip: graded.examinerTip,
+                answeredAt: new Date().toISOString(),
+              }));
+              appendMessagesToThread(activeThreadId, [
+                {
+                  id: `a-${Date.now() + 1}`,
+                  role: "assistant",
+                  content: `The answer is **${graded.correctOption ?? "shown above"}**. ${graded.feedback}`,
+                  nextTopics: [
+                    `Next question on ${activeQuiz.topic}`,
+                    `Quiz me with a diagram on ${activeQuiz.topic}`,
+                  ],
+                  mode: "quiz",
+                  timestamp: new Date().toISOString(),
+                },
+              ]);
+            } catch {
+              updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+                status: "unanswered",
+              }));
+            }
+          } else {
+            updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+              status: "graded",
+              revealed: true,
+              marksAwarded: 0,
+              maxMarks: activeQuiz.marks,
+              correctOption: activeQuiz.correctOption,
+              feedback: activeQuiz.explanation,
+              modelAnswer: activeQuiz.modelAnswer,
+              examinerTip: activeQuiz.examinerTip,
+              answeredAt: new Date().toISOString(),
+            }));
+            appendMessagesToThread(activeThreadId, [
+              {
+                id: `a-${Date.now() + 1}`,
+                role: "assistant",
+                content:
+                  activeQuiz.type === "mcq" && activeQuiz.correctOption
+                    ? `The correct answer is **Option ${activeQuiz.correctOption}**. ${activeQuiz.explanation}`
+                    : `Here is the Cambridge 9708 mark scheme:\n\n${activeQuiz.modelAnswer || activeQuiz.explanation}`,
+                nextTopics: [
+                  `Next question on ${activeQuiz.topic}`,
+                  `Quiz me with a diagram on ${activeQuiz.topic}`,
+                ],
+                mode: "quiz",
+                timestamp: new Date().toISOString(),
+              },
+            ]);
+          }
+          return;
+        } else if (intent.kind === "next") {
+          setInputMessage("");
+          outgoingText = `Next question on ${activeQuiz.topic}`;
+          outgoingModeOverride = "quiz";
+          outgoingGraphOverride = false;
+          outgoingQuizFormatOverride = quizFormat;
+        } else if (intent.kind === "mcq_answer") {
+          setInputMessage("");
+          const userBubble: ChatMessageItem = {
+            id: `u-${Date.now()}`,
+            role: "user",
+            content: textToSend,
+            mode: "quiz",
+            timestamp: new Date().toISOString(),
+          };
+          appendMessagesToThread(activeThreadId, [userBubble]);
+
+          if (!intent.hasExtraReasoning && activeQuiz.correctOption) {
+            const local = gradeMcqLocally(activeQuiz, intent.letter);
+            if (local) {
+              updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+                status: "graded",
+                selectedOption: intent.letter,
+                isCorrect: local.isCorrect,
+                marksAwarded: local.marksAwarded,
+                maxMarks: 1,
+                correctOption: local.correctOption,
+                feedback: local.feedback,
+                examinerTip: local.examinerTip,
+                answeredAt: new Date().toISOString(),
+              }));
+              appendMessagesToThread(activeThreadId, [
+                {
+                  id: `a-${Date.now() + 1}`,
+                  role: "assistant",
+                  content: local.isCorrect
+                    ? `**Spot on — Option ${intent.letter} is correct!** (+1 mark)\n\n${local.feedback}`
+                    : `**Not quite — you chose Option ${intent.letter}**, while the correct answer is **Option ${local.correctOption}**.\n\n${local.feedback}`,
+                  nextTopics: [
+                    `Next question on ${activeQuiz.topic}`,
+                    `Give me a harder A2 question on ${activeQuiz.topic}`,
+                    `Quiz me with a diagram on ${activeQuiz.topic}`,
+                  ],
+                  mode: "quiz",
+                  timestamp: new Date().toISOString(),
+                },
+              ]);
+              return;
+            }
+          }
+
+          // Reasoned MCQ reply or missing answer key -> grade via server examiner
+          updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+            status: "grading",
+            selectedOption: intent.letter,
+            writtenAnswer: intent.hasExtraReasoning ? textToSend : undefined,
+          }));
+          setIsSending(true);
+          try {
+            const graded = await gradeQuizFn({
+              data: {
+                question: activeQuiz.question,
+                type: "mcq",
+                topic: activeQuiz.topic,
+                marks: 1,
+                options: activeQuiz.options,
+                correctOption: activeQuiz.correctOption,
+                explanation: activeQuiz.explanation,
+                examinerTip: activeQuiz.examinerTip,
+                studentAnswer: textToSend,
+              },
+            });
+            updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+              status: "graded",
+              selectedOption: intent.letter,
+              writtenAnswer: intent.hasExtraReasoning ? textToSend : undefined,
+              isCorrect: graded.isCorrect,
+              marksAwarded: graded.marksAwarded,
+              maxMarks: 1,
+              correctOption: graded.correctOption,
+              feedback: graded.feedback,
+              strengths: graded.strengths,
+              missingPoints: graded.missingPoints,
+              examinerTip: graded.examinerTip,
+              answeredAt: new Date().toISOString(),
+            }));
+            appendMessagesToThread(activeThreadId, [
+              {
+                id: `a-${Date.now() + 1}`,
+                role: "assistant",
+                content: graded.isCorrect
+                  ? `**Correct — Option ${intent.letter}!**\n\n${graded.feedback}`
+                  : `**Option ${graded.correctOption ?? "?"} is correct** (you selected ${intent.letter}).\n\n${graded.feedback}`,
+                nextTopics: [
+                  `Next question on ${activeQuiz.topic}`,
+                  `Give me a harder A2 question on ${activeQuiz.topic}`,
+                ],
+                mode: "quiz",
+                timestamp: new Date().toISOString(),
+              },
+            ]);
+          } catch (err: unknown) {
+            toast.error(
+              err instanceof Error ? err.message : "Could not check your answer right now.",
+            );
+            updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+              status: "unanswered",
+            }));
+          } finally {
+            setIsSending(false);
+          }
+          return;
+        } else if (intent.kind === "written_answer" && allowWrittenGrading) {
+          setInputMessage("");
+          const userBubble: ChatMessageItem = {
+            id: `u-${Date.now()}`,
+            role: "user",
+            content: textToSend,
+            mode: "quiz",
+            timestamp: new Date().toISOString(),
+          };
+          appendMessagesToThread(activeThreadId, [userBubble]);
+          updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+            status: "grading",
+            writtenAnswer: textToSend,
+          }));
+          setIsSending(true);
+          try {
+            const graded = await gradeQuizFn({
+              data: {
+                question: activeQuiz.question,
+                type: "short_answer",
+                topic: activeQuiz.topic,
+                marks: activeQuiz.marks,
+                markSchemePoints: activeQuiz.markSchemePoints,
+                modelAnswer: activeQuiz.modelAnswer,
+                explanation: activeQuiz.explanation,
+                examinerTip: activeQuiz.examinerTip,
+                studentAnswer: textToSend,
+              },
+            });
+            updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+              status: "graded",
+              writtenAnswer: textToSend,
+              isCorrect: graded.isCorrect,
+              marksAwarded: graded.marksAwarded,
+              maxMarks: graded.maxMarks,
+              feedback: graded.feedback,
+              strengths: graded.strengths,
+              missingPoints: graded.missingPoints,
+              modelAnswer: graded.modelAnswer,
+              examinerTip: graded.examinerTip,
+              answeredAt: new Date().toISOString(),
+            }));
+            appendMessagesToThread(activeThreadId, [
+              {
+                id: `a-${Date.now() + 1}`,
+                role: "assistant",
+                content: `**Marked: ${graded.marksAwarded}/${graded.maxMarks} Marks**\n\n${graded.feedback}`,
+                nextTopics: [
+                  `Next question on ${activeQuiz.topic}`,
+                  `Give me a harder A2 question on ${activeQuiz.topic}`,
+                  `Explain ${activeQuiz.topic} in full A* exam detail`,
+                ],
+                mode: "quiz",
+                timestamp: new Date().toISOString(),
+              },
+            ]);
+          } catch (err: unknown) {
+            toast.error(
+              err instanceof Error ? err.message : "Could not grade your answer right now.",
+            );
+            updateMessageQuizAttempt(activeThreadId, activeUnansweredQuizMsg.id, () => ({
+              status: "unanswered",
+            }));
+          } finally {
+            setIsSending(false);
+          }
+          return;
+        }
+      }
+
+      // Auto-switch into Quiz mode when clicking or typing an explicit quiz request
+      const inferredQuizPrompt =
+        !outgoingModeOverride &&
+        /\b(quiz me|test me|next question|another question|practice question|active recall)\b/i.test(
+          outgoingText,
+        );
+      const effectiveMode: EconChatMode =
+        outgoingModeOverride ?? (inferredQuizPrompt ? "quiz" : mode);
+      if (inferredQuizPrompt && mode !== "quiz") {
+        setMode("quiz");
+      }
+
+      const effectiveGraph = outgoingGraphOverride ?? forceGraph;
+      const effectiveQuizFormat = outgoingQuizFormatOverride ?? quizFormat;
 
       const userMsg: ChatMessageItem = {
         id: `u-${Date.now()}`,
         role: "user",
-        content: textToSend,
+        content: outgoingText,
         mode: effectiveMode,
         timestamp: new Date().toISOString(),
       };
@@ -689,7 +920,7 @@ export function MarginalTutorPage() {
         targetThreadId = `thread-${Date.now()}`;
         const newThread: ChatThread = {
           id: targetThreadId,
-          title: textToSend.length > 44 ? `${textToSend.slice(0, 44)}…` : textToSend,
+          title: outgoingText.length > 44 ? `${outgoingText.slice(0, 44)}…` : outgoingText,
           updatedAt: new Date().toISOString(),
           messages: [userMsg],
         };
@@ -713,15 +944,13 @@ export function MarginalTutorPage() {
       setIsSending(true);
 
       try {
-        const history = priorMessages.slice(-6).map((m) => ({
-          role: m.role,
-          content: m.content,
-        }));
+        const history = serializeHistoryForTutor(priorMessages);
 
         const res = await sendFn({
           data: {
-            message: textToSend,
+            message: outgoingText,
             mode: effectiveMode,
+            quizFormat: effectiveQuizFormat,
             forceGraph: effectiveGraph,
             history,
           },
@@ -736,6 +965,8 @@ export function MarginalTutorPage() {
           kbVerified: res.kbVerified,
           sources: res.sources,
           diagram: res.diagram,
+          quiz: res.quiz ?? null,
+          quizAttempt: res.quiz ? { status: "unanswered" } : undefined,
           keyDefinition: res.keyDefinition,
           realWorldExample: res.realWorldExample,
           nextTopics: res.nextTopics,
@@ -747,7 +978,11 @@ export function MarginalTutorPage() {
         setThreads((prev) =>
           prev.map((t) =>
             t.id === targetThreadId
-              ? { ...t, updatedAt: new Date().toISOString(), messages: [...t.messages, assistantMsg] }
+              ? {
+                  ...t,
+                  updatedAt: new Date().toISOString(),
+                  messages: [...t.messages, assistantMsg],
+                }
               : t,
           ),
         );
@@ -756,14 +991,20 @@ export function MarginalTutorPage() {
           setActiveDraft(res.autoDraftPrompt);
           setDraftModalOpen(true);
         }
-      } catch (err: any) {
-        const errMessage = err?.message || "Could not reach Marginal Tutor right now. Please try again.";
+      } catch (err: unknown) {
+        const errMessage =
+          err instanceof Error
+            ? err.message
+            : "Could not reach Marginal Tutor right now. Please try again.";
         toast.error(errMessage);
         const failMsg: ChatMessageItem = {
           id: `err-${Date.now()}`,
           role: "assistant",
           content: `Something went wrong reaching Marginal Tutor: ${errMessage}. Please try again in a moment.`,
-          nextTopics: ["Try asking that again", "Explain price elasticity of demand with a diagram"],
+          nextTopics: [
+            "Try asking that again",
+            "Explain price elasticity of demand with a diagram",
+          ],
           timestamp: new Date().toISOString(),
         };
         setThreads((prev) =>
@@ -775,8 +1016,270 @@ export function MarginalTutorPage() {
         setIsSending(false);
       }
     },
-    [activeThread, activeThreadId, forceGraph, inputMessage, isDictating, isSending, mode, sendFn],
+    [
+      activeThread,
+      activeThreadId,
+      activeUnansweredQuizMsg,
+      appendMessagesToThread,
+      forceGraph,
+      gradeQuizFn,
+      inputMessage,
+      isDictating,
+      isSending,
+      mode,
+      quizFormat,
+      sendFn,
+      updateMessageQuizAttempt,
+    ],
   );
+
+  const handleCardSelectMcqOption = useCallback(
+    async (msg: ChatMessageItem, letter: QuizLetter) => {
+      if (!activeThreadId || !msg.quiz || msg.quiz.type !== "mcq") return;
+      const quiz = msg.quiz;
+
+      if (quiz.correctOption) {
+        const local = gradeMcqLocally(quiz, letter);
+        if (local) {
+          updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+            status: "graded",
+            selectedOption: letter,
+            isCorrect: local.isCorrect,
+            marksAwarded: local.marksAwarded,
+            maxMarks: 1,
+            correctOption: local.correctOption,
+            feedback: local.feedback,
+            examinerTip: local.examinerTip,
+            answeredAt: new Date().toISOString(),
+          }));
+          if (local.isCorrect) {
+            toast.success("Spot on! +1 mark");
+          }
+          return;
+        }
+      }
+
+      updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+        status: "grading",
+        selectedOption: letter,
+      }));
+      try {
+        const graded = await gradeQuizFn({
+          data: {
+            question: quiz.question,
+            type: "mcq",
+            topic: quiz.topic,
+            marks: 1,
+            options: quiz.options,
+            correctOption: quiz.correctOption,
+            explanation: quiz.explanation,
+            examinerTip: quiz.examinerTip,
+            studentAnswer: letter,
+          },
+        });
+        updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+          status: "graded",
+          selectedOption: letter,
+          isCorrect: graded.isCorrect,
+          marksAwarded: graded.marksAwarded,
+          maxMarks: 1,
+          correctOption: graded.correctOption,
+          feedback: graded.feedback,
+          examinerTip: graded.examinerTip,
+          answeredAt: new Date().toISOString(),
+        }));
+        if (graded.isCorrect) toast.success("Spot on! +1 mark");
+      } catch (err: unknown) {
+        toast.error(err instanceof Error ? err.message : "Could not check option right now.");
+        updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+          status: "unanswered",
+        }));
+      }
+    },
+    [activeThreadId, gradeQuizFn, updateMessageQuizAttempt],
+  );
+
+  const handleCardSubmitWritten = useCallback(
+    async (msg: ChatMessageItem, answer: string) => {
+      if (!activeThreadId || !msg.quiz) return;
+      const quiz = msg.quiz;
+      updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+        status: "grading",
+        writtenAnswer: answer,
+      }));
+      try {
+        const graded = await gradeQuizFn({
+          data: {
+            question: quiz.question,
+            type: "short_answer",
+            topic: quiz.topic,
+            marks: quiz.marks,
+            markSchemePoints: quiz.markSchemePoints,
+            modelAnswer: quiz.modelAnswer,
+            explanation: quiz.explanation,
+            examinerTip: quiz.examinerTip,
+            studentAnswer: answer,
+          },
+        });
+        updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+          status: "graded",
+          writtenAnswer: answer,
+          isCorrect: graded.isCorrect,
+          marksAwarded: graded.marksAwarded,
+          maxMarks: graded.maxMarks,
+          feedback: graded.feedback,
+          strengths: graded.strengths,
+          missingPoints: graded.missingPoints,
+          modelAnswer: graded.modelAnswer,
+          examinerTip: graded.examinerTip,
+          answeredAt: new Date().toISOString(),
+        }));
+        if (graded.marksAwarded >= graded.maxMarks) {
+          toast.success(`Full marks (${graded.marksAwarded}/${graded.maxMarks})!`);
+        }
+      } catch (err: unknown) {
+        toast.error(
+          err instanceof Error ? err.message : "Could not grade your response right now.",
+        );
+        updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+          status: "unanswered",
+          writtenAnswer: answer,
+        }));
+      }
+    },
+    [activeThreadId, gradeQuizFn, updateMessageQuizAttempt],
+  );
+
+  const handleCardRevealAnswer = useCallback(
+    async (msg: ChatMessageItem) => {
+      if (!activeThreadId || !msg.quiz) return;
+      const quiz = msg.quiz;
+      if (quiz.type === "mcq" && !quiz.correctOption) {
+        updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+          status: "grading",
+          revealed: true,
+        }));
+        try {
+          const graded = await gradeQuizFn({
+            data: {
+              question: quiz.question,
+              type: "mcq",
+              topic: quiz.topic,
+              marks: 1,
+              options: quiz.options,
+              explanation: quiz.explanation,
+              examinerTip: quiz.examinerTip,
+              studentAnswer: "Please reveal the correct option.",
+            },
+          });
+          updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+            status: "graded",
+            revealed: true,
+            marksAwarded: 0,
+            maxMarks: 1,
+            correctOption: graded.correctOption,
+            feedback: graded.feedback,
+            examinerTip: graded.examinerTip,
+            answeredAt: new Date().toISOString(),
+          }));
+        } catch {
+          updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+            status: "unanswered",
+          }));
+        }
+        return;
+      }
+
+      updateMessageQuizAttempt(activeThreadId, msg.id, () => ({
+        status: "graded",
+        revealed: true,
+        marksAwarded: 0,
+        maxMarks: quiz.marks,
+        correctOption: quiz.correctOption,
+        feedback: quiz.explanation,
+        modelAnswer: quiz.modelAnswer,
+        examinerTip: quiz.examinerTip,
+        answeredAt: new Date().toISOString(),
+      }));
+    },
+    [activeThreadId, gradeQuizFn, updateMessageQuizAttempt],
+  );
+
+  const handleCardUseHint = useCallback(
+    (msg: ChatMessageItem) => {
+      if (!activeThreadId) return;
+      updateMessageQuizAttempt(activeThreadId, msg.id, (prev) => ({
+        ...(prev ?? { status: "unanswered" }),
+        hintUsed: true,
+      }));
+    },
+    [activeThreadId, updateMessageQuizAttempt],
+  );
+
+  const handleNextQuizQuestion = useCallback(
+    (
+      style: "same" | "harder" | "diagram" | "switch_format" = "same",
+      sourceQuiz?: ChatQuizPayload | null,
+    ) => {
+      const topic =
+        sourceQuiz?.topic ||
+        [...messages].reverse().find((m) => m.quiz)?.quiz?.topic ||
+        "Cambridge 9708 Economics";
+      setMode("quiz");
+
+      if (style === "switch_format") {
+        const nextFmt: EconQuizFormat = sourceQuiz?.type === "mcq" ? "short_answer" : "mcq";
+        setQuizFormat(nextFmt);
+        void handleSend(
+          nextFmt === "short_answer"
+            ? `Give me a 2-mark short-answer question on ${topic}`
+            : `Give me an MCQ question on ${topic}`,
+          "quiz",
+          false,
+          nextFmt,
+        );
+        return;
+      }
+
+      if (style === "harder") {
+        void handleSend(
+          `Give me a harder A2 evaluation question on ${topic}`,
+          "quiz",
+          false,
+          quizFormat,
+        );
+        return;
+      }
+
+      if (style === "diagram") {
+        void handleSend(`Quiz me with a diagram on ${topic}`, "quiz", true, quizFormat);
+        return;
+      }
+
+      void handleSend(`Next question on ${topic}`, "quiz", false, quizFormat);
+    },
+    [handleSend, messages, quizFormat],
+  );
+
+  const handleAskTutorWhy = useCallback(
+    (msg: ChatMessageItem) => {
+      if (!msg.quiz) return;
+      const keyAns = msg.quiz.correctOption
+        ? `Option ${msg.quiz.correctOption}`
+        : "the model answer";
+      void handleSend(
+        `Walk me through why ${keyAns} is correct for: "${msg.quiz.question.slice(0, 180)}"`,
+        "quiz",
+      );
+    },
+    [handleSend],
+  );
+
+  const handleSurpriseQuiz = useCallback(() => {
+    const pick = QUIZ_STARTER_TOPICS[Math.floor(Math.random() * QUIZ_STARTER_TOPICS.length)]!;
+    setMode("quiz");
+    void handleSend(pick.prompt, "quiz", Boolean(pick.withDiagram), quizFormat);
+  }, [handleSend, quizFormat]);
 
   useEffect(() => {
     if (search.q && !initialQueryRanRef.current) {
@@ -805,12 +1308,31 @@ export function MarginalTutorPage() {
     if (isDictating) {
       try {
         dictationRecRef.current?.stop();
-      } catch {}
+      } catch {
+        /* ignore speech stop error */
+      }
       setIsDictating(false);
       return;
     }
 
-    const SpeechRec = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    type SpeechRecognitionInstance = {
+      lang: string;
+      interimResults: boolean;
+      continuous: boolean;
+      onstart: () => void;
+      onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+      onerror: () => void;
+      onend: () => void;
+      start: () => void;
+      stop: () => void;
+      abort: () => void;
+    };
+    type SpeechWindow = Window & {
+      SpeechRecognition?: new () => SpeechRecognitionInstance;
+      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
+    };
+    const win = window as SpeechWindow;
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
       toast.error("Voice dictation requires Chrome, Edge, or Safari.");
       return;
@@ -822,7 +1344,7 @@ export function MarginalTutorPage() {
       rec.interimResults = true;
       rec.continuous = true;
       rec.onstart = () => setIsDictating(true);
-      rec.onresult = (event: any) => {
+      rec.onresult = (event) => {
         let txt = "";
         for (let i = 0; i < event.results.length; i++) {
           if (event.results[i]?.[0]) txt += event.results[i][0].transcript + " ";
@@ -880,7 +1402,9 @@ export function MarginalTutorPage() {
     try {
       sessionStorage.setItem("marginal_prefill_draft", activeDraft.essayDraft);
       sessionStorage.setItem("marginal_prefill_q", activeDraft.question);
-    } catch {}
+    } catch {
+      /* ignore sessionStorage quota error */
+    }
     setDraftModalOpen(false);
     toast.success("Draft loaded into Essay Grader");
     navigate({
@@ -1029,48 +1553,191 @@ export function MarginalTutorPage() {
           </div>
         </header>
 
+        {/* Compact Quiz Studio Bar (shown in Quiz mode or when active thread has quizzes) */}
+        {(mode === "quiz" || quizStats.totalQuestions > 0) && (
+          <div className="shrink-0 border-b border-border/50 bg-muted/20 px-3 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary mr-0.5">
+                <Target className="size-3.5" />
+                <span className="hidden sm:inline">Quiz Format:</span>
+              </span>
+              <div className="flex items-center rounded-lg bg-background/80 p-0.5 border border-border/60">
+                {QUIZ_FORMAT_OPTIONS.map((opt) => {
+                  const active = quizFormat === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setQuizFormat(opt.id)}
+                      title={opt.hint}
+                      className={cn(
+                        "px-2 py-0.5 rounded-md text-[11px] font-medium transition-all cursor-pointer",
+                        active
+                          ? "bg-primary/12 text-primary font-semibold"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {quizStats.totalQuestions > 0 && (
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-background border border-border/70 font-medium text-foreground">
+                    <Trophy className="size-3 text-amber-500" />
+                    <span>
+                      {quizStats.answeredCount > 0
+                        ? `${quizStats.correctCount}/${quizStats.answeredCount} (${quizStats.accuracyPct}%)`
+                        : `${quizStats.totalQuestions} active`}
+                    </span>
+                  </span>
+
+                  {quizStats.maxMarks > 0 && (
+                    <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-background border border-border/70 font-mono text-[10.5px] text-muted-foreground">
+                      {quizStats.marksAwarded}/{quizStats.maxMarks} marks
+                    </span>
+                  )}
+
+                  {quizStats.streak >= 2 && (
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 font-semibold">
+                      <Flame className="size-3" />
+                      <span>{quizStats.streak}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {messages.length > 0 && mode === "quiz" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={isSending}
+                  onClick={() => handleNextQuizQuestion("same")}
+                  className="h-6 px-2.5 text-[11px] font-semibold rounded-lg cursor-pointer bg-background"
+                >
+                  <Sparkles className="size-3 mr-1 text-primary" />
+                  Next Question
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Scrollable Message Stream OR Calm Welcome Canvas */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-6 sm:py-8">
           <div className="max-w-3xl mx-auto">
             {messages.length === 0 ? (
-              <div className="pt-8 sm:pt-14 pb-6 space-y-8">
-                <div className="text-center space-y-2.5">
-                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted/60 border border-border/70 text-[11px] font-medium text-muted-foreground">
-                    <Sparkles className="size-3 text-primary" />
-                    <span>Cambridge 9708 Verified · Live Diagrams &amp; Real Examples</span>
+              mode === "quiz" ? (
+                <div className="pt-6 sm:pt-12 pb-6 space-y-7">
+                  <div className="text-center space-y-2.5">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary/10 border border-primary/25 text-[11px] font-semibold text-primary">
+                      <Target className="size-3" />
+                      <span>Active Recall Studio · Instant Grading &amp; 9708 Mark Schemes</span>
+                    </div>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+                      Test your Economics intuition interactively.
+                    </h1>
+                    <p className="text-xs sm:text-sm text-muted-foreground max-w-lg mx-auto">
+                      Pick a topic below or type any concept — click A–D options directly or write
+                      2–4 mark answers in the card or chat bar.
+                    </p>
+                    <div className="pt-1 flex items-center justify-center gap-2 flex-wrap">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={handleSurpriseQuiz}
+                        disabled={isSending}
+                        className="rounded-full h-8 px-4 text-xs font-semibold cursor-pointer"
+                      >
+                        <Shuffle className="size-3.5 mr-1.5" />
+                        Surprise Me (Random 9708 Question)
+                      </Button>
+                    </div>
                   </div>
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
-                    What economics topic do you want to master?
-                  </h1>
-                  <p className="text-xs sm:text-sm text-muted-foreground max-w-lg mx-auto">
-                    Ask anything — get fast explanations, interactive diagrams, real-world cases, and mark-scheme accurate answers.
-                  </p>
-                </div>
 
-                {/* Clean 2x3 Minimal Starter Grid */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                  {STARTER_PROMPTS.map((item) => (
-                    <button
-                      key={item.title}
-                      type="button"
-                      onClick={() => handleSend(item.prompt, item.mode, false)}
-                      className="group text-left p-3.5 rounded-xl border border-border/70 bg-card/60 hover:bg-card hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between gap-2"
-                    >
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-primary/80">
-                          {item.tag}
+                  {/* Interactive Quiz Starter Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {QUIZ_STARTER_TOPICS.map((item) => (
+                      <button
+                        key={item.title}
+                        type="button"
+                        disabled={isSending}
+                        onClick={() =>
+                          handleSend(item.prompt, "quiz", Boolean(item.withDiagram), quizFormat)
+                        }
+                        className="group text-left p-3.5 rounded-xl border border-border/70 bg-card/60 hover:bg-card hover:border-primary/45 transition-all cursor-pointer flex flex-col justify-between gap-2"
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-primary/80">
+                              {item.tag}
+                            </span>
+                            {item.withDiagram && (
+                              <LineChart className="size-3 text-muted-foreground group-hover:text-primary transition-colors" />
+                            )}
+                          </div>
+                          <p className="text-xs sm:text-[13px] font-semibold text-foreground group-hover:text-primary transition-colors leading-snug">
+                            {item.title}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground group-hover:text-primary transition-colors">
+                          Start Quiz{" "}
+                          <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
                         </span>
-                        <p className="text-xs sm:text-[13px] font-semibold text-foreground group-hover:text-primary transition-colors leading-snug">
-                          {item.title}
-                        </p>
-                      </div>
-                      <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground group-hover:text-primary transition-colors">
-                        Explore <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
-                      </span>
-                    </button>
-                  ))}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="pt-8 sm:pt-14 pb-6 space-y-8">
+                  <div className="text-center space-y-2.5">
+                    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-muted/60 border border-border/70 text-[11px] font-medium text-muted-foreground">
+                      <Sparkles className="size-3 text-primary" />
+                      <span>Cambridge 9708 Verified · Live Diagrams &amp; Real Examples</span>
+                    </div>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
+                      What economics topic do you want to master?
+                    </h1>
+                    <p className="text-xs sm:text-sm text-muted-foreground max-w-lg mx-auto">
+                      Ask anything — get fast explanations, interactive diagrams, real-world cases,
+                      and mark-scheme accurate answers.
+                    </p>
+                  </div>
+
+                  {/* Clean 2x3 Minimal Starter Grid */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {STARTER_PROMPTS.map((item) => (
+                      <button
+                        key={item.title}
+                        type="button"
+                        onClick={() => {
+                          if (item.mode === "quiz") setMode("quiz");
+                          handleSend(item.prompt, item.mode, false);
+                        }}
+                        className="group text-left p-3.5 rounded-xl border border-border/70 bg-card/60 hover:bg-card hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between gap-2"
+                      >
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-mono font-semibold uppercase tracking-wider text-primary/80">
+                            {item.tag}
+                          </span>
+                          <p className="text-xs sm:text-[13px] font-semibold text-foreground group-hover:text-primary transition-colors leading-snug">
+                            {item.title}
+                          </p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground group-hover:text-primary transition-colors">
+                          Explore{" "}
+                          <ArrowRight className="size-3 group-hover:translate-x-0.5 transition-transform" />
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )
             ) : (
               <div className="space-y-8 pb-6">
                 {messages.map((msg) =>
@@ -1115,6 +1782,22 @@ export function MarginalTutorPage() {
                       {/* Full-Width Spacious Interactive Diagram */}
                       {msg.diagram && (
                         <ChatDiagramCard diagram={msg.diagram} onModify={handleModifyGraph} />
+                      )}
+
+                      {/* Interactive Active Recall Quiz Card */}
+                      {msg.quiz && (
+                        <ChatQuizCard
+                          quiz={msg.quiz}
+                          questionNumber={quizNumberByMsgId[msg.id] ?? 1}
+                          attempt={msg.quizAttempt}
+                          disabled={isSending}
+                          onSelectMcqOption={(letter) => handleCardSelectMcqOption(msg, letter)}
+                          onSubmitWrittenAnswer={(ans) => handleCardSubmitWritten(msg, ans)}
+                          onRevealAnswer={() => handleCardRevealAnswer(msg)}
+                          onUseHint={() => handleCardUseHint(msg)}
+                          onNextQuestion={(style) => handleNextQuizQuestion(style, msg.quiz)}
+                          onAskTutorWhy={() => handleAskTutorWhy(msg)}
+                        />
                       )}
 
                       {/* Real-World Case (Slim Accent Strip) */}
@@ -1208,7 +1891,9 @@ export function MarginalTutorPage() {
                             <div key={idx} className="text-xs">
                               <p className="font-semibold text-foreground">
                                 {src.title}{" "}
-                                <span className="font-normal text-muted-foreground">· {src.chapter}</span>
+                                <span className="font-normal text-muted-foreground">
+                                  · {src.chapter}
+                                </span>
                               </p>
                               {src.snippet && (
                                 <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-2">
@@ -1227,7 +1912,21 @@ export function MarginalTutorPage() {
                             <button
                               key={idx}
                               type="button"
-                              onClick={() => handleSend(topic)}
+                              onClick={() => {
+                                const isQuizFollowUp =
+                                  /\b(quiz me|test me|next question|another question|harder .*question|with a diagram on)\b/i.test(
+                                    topic,
+                                  );
+                                const wantsDiag = /\b(diagram|graph)\b/i.test(topic);
+                                if (isQuizFollowUp) {
+                                  setMode("quiz");
+                                  handleSend(topic, "quiz", wantsDiag, quizFormat);
+                                } else if (/^explain .*full a\* exam detail/i.test(topic)) {
+                                  handleSend(topic, "exam", false);
+                                } else {
+                                  handleSend(topic);
+                                }
+                              }}
                               disabled={isSending}
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-border/70 bg-background hover:bg-muted/70 hover:border-primary/40 text-xs text-muted-foreground hover:text-foreground transition-all cursor-pointer text-left"
                             >
@@ -1249,7 +1948,11 @@ export function MarginalTutorPage() {
                       <span className="size-1.5 rounded-full bg-primary/70 animate-bounce [animation-delay:150ms]" />
                       <span className="size-1.5 rounded-full bg-primary/40 animate-bounce [animation-delay:300ms]" />
                     </div>
-                    <span>Verifying syllabus facts &amp; preparing explanation…</span>
+                    <span>
+                      {mode === "quiz"
+                        ? "Crafting your Cambridge 9708 question & verifying mark scheme…"
+                        : "Verifying syllabus facts & preparing explanation…"}
+                    </span>
                   </div>
                 )}
 
@@ -1263,13 +1966,58 @@ export function MarginalTutorPage() {
         <div className="shrink-0 bg-gradient-to-t from-background via-background to-transparent px-4 sm:px-6 pb-4 pt-2">
           <div className="max-w-3xl mx-auto">
             <div className="rounded-2xl border border-border/80 bg-card shadow-sm focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10 transition-all px-3.5 py-2.5">
+              {/* Active Unanswered Quiz Context Strip */}
+              {activeUnansweredQuizMsg?.quiz && (
+                <div className="flex items-center justify-between gap-2 pb-2 mb-2 border-b border-border/50 text-[11px]">
+                  <div className="flex items-center gap-1.5 min-w-0 text-primary font-medium">
+                    <span className="size-1.5 rounded-full bg-primary animate-pulse shrink-0" />
+                    <span className="truncate">
+                      Answering Q{quizNumberByMsgId[activeUnansweredQuizMsg.id] ?? 1} ·{" "}
+                      {activeUnansweredQuizMsg.quiz.type === "mcq"
+                        ? "Click an option above or type A–D below"
+                        : `Type your ${activeUnansweredQuizMsg.quiz.marks}-mark answer below`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {activeUnansweredQuizMsg.quiz.hint &&
+                      !activeUnansweredQuizMsg.quizAttempt?.hintUsed && (
+                        <button
+                          type="button"
+                          onClick={() => handleCardUseHint(activeUnansweredQuizMsg)}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/12 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 font-medium cursor-pointer"
+                        >
+                          <Lightbulb className="size-3" />
+                          <span>Hint</span>
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      disabled={isSending}
+                      onClick={() => handleNextQuizQuestion("same", activeUnansweredQuizMsg.quiz)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted hover:bg-muted/80 text-muted-foreground hover:text-foreground font-medium cursor-pointer"
+                    >
+                      <SkipForward className="size-3" />
+                      <span>Skip</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <textarea
                 ref={textareaRef}
                 rows={1}
                 value={inputMessage}
                 onChange={handleTextareaChange}
                 onKeyDown={handleKeyDown}
-                placeholder="Ask any economics concept, or say 'Draw a graph for...'"
+                placeholder={
+                  activeUnansweredQuizMsg?.quiz
+                    ? activeUnansweredQuizMsg.quiz.type === "mcq"
+                      ? "Type A, B, C, or D (or ask 'why...' for help)…"
+                      : `Write your ${activeUnansweredQuizMsg.quiz.marks}-mark answer here (or ask for a hint)…`
+                    : mode === "quiz"
+                      ? "Enter any Cambridge 9708 topic to quiz yourself (e.g., 'Price ceilings', 'Phillips curve')…"
+                      : "Ask any economics concept, or say 'Draw a graph for...'"
+                }
                 className="w-full resize-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none py-0.5 max-h-36"
               />
 
@@ -1331,7 +2079,8 @@ export function MarginalTutorPage() {
               Cambridge 9708 Essay Draft ({activeDraft?.marks ?? 12} Marks)
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Starter structure generated from your discussion — open in Essay Grader to refine and mark.
+              Starter structure generated from your discussion — open in Essay Grader to refine and
+              mark.
             </DialogDescription>
           </DialogHeader>
           {activeDraft && (
@@ -1361,7 +2110,11 @@ export function MarginalTutorPage() {
                 setTimeout(() => setCopiedDraft(false), 1800);
               }}
             >
-              {copiedDraft ? <Check className="size-3.5 mr-1" /> : <Copy className="size-3.5 mr-1" />}
+              {copiedDraft ? (
+                <Check className="size-3.5 mr-1" />
+              ) : (
+                <Copy className="size-3.5 mr-1" />
+              )}
               {copiedDraft ? "Copied" : "Copy Draft"}
             </Button>
             <Button type="button" size="sm" onClick={handleTransferToGrader}>
