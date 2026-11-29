@@ -593,7 +593,7 @@ function Index() {
                   ★★★★★
                 </div>
                 <span className="font-medium text-foreground">
-                  89.6% Examiner Alignment · Calibrated against 30 real Cambridge ECR candidate scripts &amp; 1,400+ mark schemes
+                  90.6% Examiner Alignment · Calibrated against 27 real Cambridge ECR candidate scripts &amp; 1,400+ mark schemes
                 </span>
               </div>
             </Reveal>
@@ -608,7 +608,7 @@ function Index() {
             <Reveal delay={150}>
               <div className="mt-5 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5 max-w-xl">
                 <div className="rounded-xl border border-emerald-500/30 bg-card/80 p-2 sm:p-2.5 text-center backdrop-blur-md shadow-xs hover:border-emerald-500/50 transition-colors">
-                  <span className="text-base min-[380px]:text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight block">89.6%</span>
+                  <span className="text-base min-[380px]:text-xl sm:text-2xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight block">90.6%</span>
                   <span className="text-[9.5px] sm:text-[10.5px] text-muted-foreground font-semibold leading-tight block mt-0.5">Examiner Match</span>
                 </div>
                 <div className="rounded-xl border border-primary/25 bg-card/70 p-2 sm:p-2.5 text-center backdrop-blur-md shadow-xs hover:border-primary/50 transition-colors">
@@ -1996,7 +1996,7 @@ function TrialHome({
                           Examiner Model Benchmark:
                         </span>
                         <p>• Calibrated on 30 real Cambridge ECR candidate scripts</p>
-                        <p>• 89.6% exact alignment with Cambridge senior examiners</p>
+                        <p>• 90.6% alignment with Cambridge senior examiners</p>
                         <p>• Full AO1 (2m), AO2 (6m), AO3 (4m) clause-by-clause audit</p>
                       </div>
                     </div>

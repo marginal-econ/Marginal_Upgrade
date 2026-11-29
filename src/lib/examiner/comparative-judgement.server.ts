@@ -19,7 +19,7 @@
 import type { Anchor } from "./calibration.server";
 import type { AoSplit } from "./config";
 import { extractFirstJsonObject } from "./json";
-import { callOrthogonalFamily } from "./multi-family-pool.server";
+import { callOrthogonalFamily, isNvidiaFamily, type OrthogonalFamily } from "./multi-family-pool.server";
 import type { ComparativeAnchorMatch, ComparativeJudgementResult } from "./types";
 
 function normalizeSnippet(text: string): string {
@@ -151,22 +151,31 @@ function computeBracketedEstimate(
   let upperBound = maxMark;
   const directAnchors: number[] = [];
 
+  const topAnchorMark = comparisons.reduce((m, c) => Math.max(m, c.anchorMark), 0);
+
   for (const c of comparisons) {
     switch (c.verdict) {
       case "equal":
         directAnchors.push(c.anchorMark);
         break;
-      case "slightly_better":
-        directAnchors.push(clamp(c.anchorMark + slightStep, 0, maxMark));
+      case "slightly_better": {
+        const est = clamp(c.anchorMark + slightStep, 0, maxMark);
+        directAnchors.push(est);
         lowerBound = Math.max(lowerBound, c.anchorMark);
         break;
+      }
       case "slightly_worse":
         directAnchors.push(clamp(c.anchorMark - slightStep, 0, maxMark));
         upperBound = Math.min(upperBound, c.anchorMark);
         break;
-      case "much_better":
-        lowerBound = Math.max(lowerBound, clamp(c.anchorMark + muchStep, 0, maxMark));
+      case "much_better": {
+        const floor = clamp(c.anchorMark + muchStep, 0, maxMark);
+        lowerBound = Math.max(lowerBound, floor);
+        if (c.anchorMark === topAnchorMark) {
+          directAnchors.push(floor);
+        }
         break;
+      }
       case "much_worse":
         upperBound = Math.min(upperBound, clamp(c.anchorMark - muchStep, 0, maxMark));
         break;
@@ -210,8 +219,10 @@ export async function runComparativeJudgement(options: {
   split: AoSplit;
   anchors: Anchor[];
   userId?: string;
+  family?: OrthogonalFamily;
+  keyOffset?: number;
 }): Promise<ComparativeJudgementResult | null> {
-  const { question, essayText, maxMark, split, anchors, userId } = options;
+  const { question, essayText, maxMark, split, anchors, userId, family = "openai_120b", keyOffset } = options;
   const stratified = selectStratifiedAnchors(anchors, essayText, maxMark, question);
   if (stratified.length < 2) return null;
 
@@ -223,13 +234,14 @@ export async function runComparativeJudgement(options: {
   const minRequiredSpan = Math.max(3, Math.round(maxMark * 0.35));
   if (anchorSpan < minRequiredSpan) return null;
 
+  const fullLength = isNvidiaFamily(family);
   const anchorBlocks = stratified
     .map(
       (a, idx) =>
         `=== REFERENCE SCRIPT ${idx + 1} (Official Cambridge Mark: ${a.mark}/${a.max_mark} · Band: ${a.band_label}) ===\n` +
         `Question: ${a.question}\n` +
-        `Examiner Notes: ${a.notes ? a.notes.slice(0, 320) : "Calibrated official Cambridge ECR response."}\n` +
-        `Script Excerpt: """${trimEssayForComparison(a.essay_text, 850)}"""`,
+        `Examiner Notes: ${a.notes ? (fullLength ? a.notes : a.notes.slice(0, 320)) : "Calibrated official Cambridge ECR response."}\n` +
+        `Script:\n"""${fullLength ? a.essay_text : trimEssayForComparison(a.essay_text, 1200)}"""`,
     )
     .join("\n\n");
 
@@ -269,16 +281,17 @@ Respond ONLY with valid JSON:
     `${anchorBlocks}\n\n` +
     `=== CANDIDATE SCRIPT TO PLACE (${maxMark} marks) ===\n` +
     `Question: ${question}\n` +
-    `Candidate Essay (FULL SUBMISSION — judge objectively against Cambridge 9708 level standards):\n"""${trimEssayForComparison(essayText, 4400)}"""`;
+    `Candidate Essay (FULL SUBMISSION — judge objectively against Cambridge 9708 level standards):\n"""${fullLength ? essayText : trimEssayForComparison(essayText, 4400)}"""`;
 
   try {
     const res = await callOrthogonalFamily({
-      family: "openai_120b",
+      family,
       temperature: 0.0,
       json: true,
       maxCompletionTokens: 1200,
+      keyOffset,
       userId,
-      feature: "v4_comparative_judgement",
+      feature: "v9_comparative_judgement",
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },

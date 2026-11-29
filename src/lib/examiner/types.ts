@@ -80,6 +80,16 @@ export type EnsemblePanelTelemetry = {
   comparativeMark: number | null;
   interFamilySpread: number;
   conformalInterval: { low: number; high: number; coverage: number };
+  pipelineVersion?: string;
+  prosecutorMark?: number | null;
+  defenceMark?: number | null;
+  judgeMark?: number | null;
+  decomposedMark?: number | null;
+  rubricMark?: number | null;
+  blankSlateChains?: number | null;
+  winningLevel?: "L0" | "L1" | "L2" | "L3";
+  needsHumanReview?: boolean;
+  reviewReason?: string | null;
 };
 
 export type Grading = {

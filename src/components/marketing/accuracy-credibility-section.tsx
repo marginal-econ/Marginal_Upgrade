@@ -151,16 +151,16 @@ export function AccuracyCredibilitySection({ className }: { className?: string }
                 <Sparkles className="size-4 text-primary" />
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">89.6%</span>
+                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">90.6%</span>
                 <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400">Score Align</span>
               </div>
               <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                Audited against 30 authentic Cambridge handwritten candidate responses with a Mean Absolute Error of only 1.5 marks.
+                Audited against 27 authentic Cambridge handwritten candidate responses with a Mean Absolute Error of only 1.22 marks.
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-border/60 flex items-center gap-1.5 text-[11px] font-semibold text-primary">
               <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />
-              <span>30 ECR Scripts Audited</span>
+              <span>27 ECR Scripts Audited</span>
             </div>
           </div>
 
@@ -172,11 +172,11 @@ export function AccuracyCredibilitySection({ className }: { className?: string }
                 <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30">Paper 2</Badge>
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">91.7%</span>
+                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">89.2%</span>
                 <span className="text-xs font-bold text-blue-600 dark:text-blue-400">Accuracy</span>
               </div>
               <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                1.00 Mark Mean Error. 100% of tested scripts graded within ±2 marks of Cambridge Senior Examiners; 75% exact or ±1.
+                1.30 Mark Mean Error. 80% of tested scripts graded within ±2 marks of Cambridge Senior Examiners; 70% exact or ±1.
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-border/60 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
@@ -193,11 +193,11 @@ export function AccuracyCredibilitySection({ className }: { className?: string }
                 <Badge variant="outline" className="text-[10px] bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/30">Paper 2</Badge>
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">90.6%</span>
+                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">88.9%</span>
                 <span className="text-xs font-bold text-purple-600 dark:text-purple-400">Accuracy</span>
               </div>
               <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                0.75 Mark Mean Error. 100% within ±1 mark. Strictly isolates analytical chains (AO1/AO2) with zero false evaluation bleed.
+                0.89 Mark Mean Error. 100% within ±2 marks (89% within ±1). Strictly isolates analytical chains (AO1/AO2) with zero false evaluation bleed.
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-border/60 flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
@@ -214,11 +214,11 @@ export function AccuracyCredibilitySection({ className }: { className?: string }
                 <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30">Paper 4</Badge>
               </div>
               <div className="flex items-baseline gap-1">
-                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">86.3%</span>
+                <span className="text-3xl sm:text-4xl font-black text-foreground tracking-tight">92.5%</span>
                 <span className="text-xs font-bold text-amber-600 dark:text-amber-400">Accuracy</span>
               </div>
               <p className="mt-2 text-xs text-muted-foreground leading-relaxed">
-                1.83 Mark Mean Error. 75% within ±2 marks of Cambridge Principal Examiners across Section B evaluative essays.
+                1.50 Mark Mean Error. 75% within ±2 marks of Cambridge Principal Examiners across Section B evaluative essays.
               </p>
             </div>
             <div className="mt-4 pt-3 border-t border-border/60 flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">

@@ -17,7 +17,7 @@
 
 import type { AoSplit } from "./config";
 import { extractFirstJsonObject } from "./json";
-import { callOrthogonalFamily } from "./multi-family-pool.server";
+import { callOrthogonalFamily, type OrthogonalFamily } from "./multi-family-pool.server";
 
 export type DecomposedAoAudit = {
   ao1Awarded: number;
@@ -86,8 +86,10 @@ export async function runDecomposedAoAudit(options: {
   maxMark: number;
   split: AoSplit;
   userId?: string;
+  ao12Family?: OrthogonalFamily;
+  keyOffset?: number;
 }): Promise<DecomposedAoAudit | null> {
-  const { question, essayText, maxMark, split, userId } = options;
+  const { question, essayText, maxMark, split, userId, ao12Family = "openai_120b", keyOffset } = options;
   const trimmedEssay =
     essayText.length > 6800
       ? `${essayText.slice(0, 4200)}\n[...middle section...]\n${essayText.slice(-2400)}`
@@ -145,10 +147,11 @@ Return ONLY valid JSON:
 
   try {
     const ao12Promise = callOrthogonalFamily({
-      family: "openai_120b",
+      family: ao12Family,
       temperature: 0.0,
       json: true,
       maxCompletionTokens: 700,
+      keyOffset,
       userId,
       feature: "v5_decomposed_ao12",
       messages: [
@@ -163,6 +166,7 @@ Return ONLY valid JSON:
           temperature: 0.0,
           json: true,
           maxCompletionTokens: 600,
+          keyOffset: typeof keyOffset === "number" ? keyOffset + 1 : undefined,
           userId,
           feature: "v5_decomposed_ao3",
           messages: [

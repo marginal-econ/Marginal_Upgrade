@@ -11,6 +11,22 @@ export type Anchor = {
   notes: string | null;
 };
 
+/**
+ * Ensures only verified Cambridge ECRs / Cambridge examiner-graded scripts are
+ * admitted into the calibration anchor pool (blocks synthetic/AI-graded scripts).
+ */
+export function isVerifiedCambridgeAnchor(anchor: Anchor): boolean {
+  if (!anchor || !anchor.essay_text || anchor.essay_text.trim().length < 120) return false;
+  if (!Number.isFinite(anchor.mark) || !Number.isFinite(anchor.max_mark) || anchor.max_mark <= 0) {
+    return false;
+  }
+  const meta = `${anchor.band_label || ""} ${anchor.notes || ""}`.toLowerCase();
+  if (/\b(synthetic|ai[- ]generated|auto[- ]generated|unverified|student[- ]submitted)\b/.test(meta)) {
+    return false;
+  }
+  return true;
+}
+
 let cachedAnchors: { data: Anchor[]; timestamp: number } | null = null;
 const ANCHOR_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
 
@@ -71,7 +87,7 @@ export async function fetchCalibrationAnchors(
       return cachedAnchors?.data ?? [];
     }
 
-    const result = (data ?? []) as Anchor[];
+    const result = ((data ?? []) as Anchor[]).filter(isVerifiedCambridgeAnchor);
     if (result.length > 0) {
       cachedAnchors = { data: result, timestamp: now };
     }
@@ -146,28 +162,40 @@ export function selectBestAnchors(
   });
 
   scored.sort((a, b) => b.score - a.score);
-  const maxAnchors = Math.max(1, Math.min(2, limit));
+  const maxAnchors = Math.max(1, Math.min(4, limit));
   if (maxAnchors === 1 || scored.length <= 1) {
     return scored.slice(0, maxAnchors).map((s) => s.anchor);
   }
 
-  // Diverse multi-band calibration pairing: when selecting 2 anchors, pair the best
-  // Top/High anchor with the best Middle/Low anchor of the same tariff whenever available.
-  // This gives the examiner both the Level 3 ceiling AND the Level 1/2 boundary directly in context.
-  const isHighBand = (a: Anchor) => {
+  // Stratified Cambridge band selection (Top + Middle + Low) for full-spectrum anchoring
+  const bandOf = (a: Anchor): "top" | "mid" | "low" => {
     const lbl = (a.band_label || "").toLowerCase();
-    if (lbl === "top" || lbl === "high") return true;
-    if (lbl === "middle" || lbl === "low" || lbl === "mid" || lbl === "bottom") return false;
-    return a.max_mark > 0 && a.mark / a.max_mark >= 0.78;
+    if (lbl === "top" || lbl === "high") return "top";
+    if (lbl === "low" || lbl === "bottom") return "low";
+    if (lbl === "middle" || lbl === "mid") return "mid";
+    const ratio = a.max_mark > 0 ? a.mark / a.max_mark : 0.5;
+    if (ratio >= 0.75) return "top";
+    if (ratio <= 0.45) return "low";
+    return "mid";
   };
 
-  const first = scored[0].anchor;
-  const firstIsHigh = isHighBand(first);
-  const contrasting = scored.slice(1).find((s) => isHighBand(s.anchor) !== firstIsHigh);
-  if (contrasting) {
-    return [first, contrasting.anchor];
+  const chosen: Anchor[] = [];
+  const used = new Set<Anchor>();
+  for (const targetBand of ["top", "mid", "low"] as const) {
+    const match = scored.find((s) => bandOf(s.anchor) === targetBand && !used.has(s.anchor));
+    if (match && chosen.length < maxAnchors) {
+      chosen.push(match.anchor);
+      used.add(match.anchor);
+    }
   }
-  return scored.slice(0, maxAnchors).map((s) => s.anchor);
+  for (const s of scored) {
+    if (chosen.length >= maxAnchors) break;
+    if (!used.has(s.anchor)) {
+      chosen.push(s.anchor);
+      used.add(s.anchor);
+    }
+  }
+  return chosen;
 }
 
 /**
@@ -183,37 +211,41 @@ export function selectBestAnchor(
 }
 
 /**
- * Builds a focused, topic-aware calibration section using at most 1 or 2 relevant
- * exemplar essays matching the question's syllabus topic and mark tariff.
+ * Builds a calibration section using verified Cambridge anchors.
+ * When `fullLength` is true (V9 Ultra default for NVIDIA models), anchors are
+ * injected at FULL LENGTH with zero truncation.
  */
 export function buildAnchorBlock(
   anchors: Anchor[],
   question?: string,
   maxMark?: number,
+  options?: { limit?: number; fullLength?: boolean },
 ): string {
   if (anchors.length === 0) return "";
 
-  const chosenAnchors = selectBestAnchors(anchors, question, maxMark, 2);
+  const limit = options?.limit ?? 2;
+  const fullLength = options?.fullLength ?? false;
+  const chosenAnchors = selectBestAnchors(anchors, question, maxMark, limit);
   if (chosenAnchors.length === 0) return "";
 
   const sections: string[] = [
-    `REAL CALIBRATION ${chosenAnchors.length === 1 ? "EXAMPLE" : "EXAMPLES"} — provided by Cambridge senior examiners with confirmed marks. ` +
-      "Treat this as ground truth for your scoring scale:",
+    `VERIFIED CAMBRIDGE ${chosenAnchors.length === 1 ? "CALIBRATION EXAMPLE" : `${chosenAnchors.length} STRATIFIED CALIBRATION EXAMPLES`} — official Cambridge ECR / examiner-graded scripts with confirmed marks. ` +
+      "Treat these as your exact scoring ruler:",
   ];
 
   for (const anchor of chosenAnchors) {
     const label = anchor.band_label ? anchor.band_label.toUpperCase() : "EXEMPLAR";
-    const trimmedScript =
-      anchor.essay_text.length > 2400
+    const scriptBody =
+      !fullLength && anchor.essay_text.length > 2400
         ? `${anchor.essay_text.slice(0, 2400)}... [truncated]`
         : anchor.essay_text;
     sections.push(
-      `\n--- ${label} CALIBRATION BENCHMARK ---\n` +
+      `\n--- ${label} VERIFIED CAMBRIDGE BENCHMARK (${anchor.mark}/${anchor.max_mark}) ---\n` +
         `Question: ${anchor.question}\n` +
-        `Confirmed mark: ${anchor.mark}/${anchor.max_mark}\n` +
-        `Senior Examiner Rationale: ${anchor.notes ?? "(Standard Cambridge level benchmark)"}\n` +
-        `Exemplar Script:\n${trimmedScript}\n` +
-        `--- END EXAMPLE ---`,
+        `Confirmed Cambridge Mark: ${anchor.mark}/${anchor.max_mark}\n` +
+        `Cambridge Examiner Commentary: ${anchor.notes ?? "(Official Cambridge level benchmark)"}\n` +
+        `Full Exemplar Script:\n${scriptBody}\n` +
+        `--- END BENCHMARK ---`,
     );
   }
 

@@ -54,9 +54,8 @@ import { PageHeader } from "@/components/app/app-shell";
 import { ChainedChamber } from "@/components/app/chained-chamber";
 import { CompactProgressBar, GradingProgress, type ProgressStage } from "@/components/app/grading-progress";
 import { HandwritingUpload } from "@/components/app/handwriting-upload";
-import { MarkBreakdown } from "@/components/app/mark-breakdown";
-import { Pass4ReviewWorkspace } from "@/components/app/pass4-review-workspace";
-import { generatePass4Comments, parseParagraphBlocks } from "@/lib/pass4-comments";
+import { GradedReviewWorkspace } from "@/components/app/graded-review-workspace";
+import { parseParagraphBlocks } from "@/lib/essay-paragraphs";
 import { DiagramCheckDialog } from "@/components/app/diagram-check-dialog";
 import { SampleEssayBanner } from "@/components/app/sample-essay-banner";
 import { InSituTour, type TourStep } from "@/components/app/in-situ-tour";
@@ -526,34 +525,16 @@ function GradePage() {
   const [placementPickerDiagram, setPlacementPickerDiagram] = useState<{ id: string; title: string } | null>(null);
   const [diagramSearch, setDiagramSearch] = useState("");
   const [diagramFilterSection, setDiagramFilterSection] = useState<"all" | "Microeconomics" | "Macroeconomics" | "custom">("all");
-  const [activeViewTab, setActiveViewTab] = useState<"editor" | "report">("editor");
-  const [activeCommentId, setActiveCommentId] = useState<string | null>(null);
   const [isEditingAfterGrade, setIsEditingAfterGrade] = useState(false);
   const [isDocDragging, setIsDocDragging] = useState(false);
   const [ocrDrawerOpen, setOcrDrawerOpen] = useState(false);
   const [markSchemeDrawerOpen, setMarkSchemeDrawerOpen] = useState(false);
   const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
   const [proofreadDrawerOpen, setProofreadDrawerOpen] = useState(false);
-  const [detailedBreakdownOpen, setDetailedBreakdownOpen] = useState(false);
   const [essayFont, setEssayFont] = useState<"serif" | "sans">("serif");
 
   const essayInputRef = useRef<HTMLTextAreaElement>(null);
   const questionInputRef = useRef<HTMLTextAreaElement>(null);
-
-  // Lock background scroll & support Escape key when the Diagnostic Report popup is open
-  useEffect(() => {
-    if (!detailedBreakdownOpen) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setDetailedBreakdownOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [detailedBreakdownOpen]);
 
   // Auto-launch guided spotlight tour for first-time visitors
   useEffect(() => {
@@ -601,13 +582,7 @@ function GradePage() {
     return extractDiagramReferences(essayText);
   }, [essayText]);
 
-  // Pass 4: Decode diagram integration & compare report with candidate script
-  const pass4Comments = useMemo(() => {
-    if (!result?.grading) return [];
-    return generatePass4Comments(essayText, question, result.grading, inTextDiagrams.matches);
-  }, [essayText, question, result?.grading, inTextDiagrams.matches]);
-
-  // Unified syllabus paragraph blocks (ensuring identical indices between manuscript & comments)
+  // Unified syllabus paragraph blocks for clean script rendering & diagram slots
   const paragraphBlocks = useMemo(() => {
     if (!essayText.trim()) return [];
     return parseParagraphBlocks(essayText, inTextDiagrams.matches);
@@ -1050,10 +1025,7 @@ function GradePage() {
     },
     onSuccess: (data) => {
       setResult({ grading: data.grading as Grading, essayId: data.essayId });
-      setDetailedBreakdownOpen(false);
-      setActiveViewTab("report");
       setIsEditingAfterGrade(false);
-      setActiveCommentId(null);
       queryClient.invalidateQueries({ queryKey: ["essays"] });
       queryClient.invalidateQueries({ queryKey: ["review-essays"] });
       queryClient.invalidateQueries({ queryKey: ["review-panel"] });
@@ -1170,7 +1142,7 @@ function GradePage() {
         targetId: "tour-submit",
         title: "6. Run Cambridge Examiner!",
         description:
-          "Hit 'Mark Essay' to trigger our 4-pass Cambridge pipeline. You'll receive official AO marks, band descriptors, and Google-Docs-style comment pins directly on your exact sentences!",
+          "Hit 'Mark Essay' to run our Cambridge examiner pipeline. You'll receive official AO marks, band descriptors, and a full side-by-side Examiner Report alongside your essay!",
         badge: "Dual AI Examiner",
         actionHint: "Click to start evaluation when ready.",
       },
@@ -1423,7 +1395,7 @@ function GradePage() {
                             </Badge>
                           </div>
                           <p className="text-xs text-muted-foreground mt-0.5">
-                            Edit your script below, then hit Re-Grade or return to Pass 4 feedback.
+                            Edit your script below, then hit Re-Grade or return to your Examiner Report.
                           </p>
                         </div>
                       </div>
@@ -1432,20 +1404,11 @@ function GradePage() {
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => setDetailedBreakdownOpen(true)}
-                          className="text-xs font-semibold rounded-xl gap-1.5 cursor-pointer"
-                        >
-                          <FileText className="size-3.5 text-muted-foreground" />
-                          <span>View Report</span>
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
                           onClick={() => setIsEditingAfterGrade(false)}
                           className="text-xs font-semibold rounded-xl gap-1.5 cursor-pointer"
                         >
-                          <MessageSquare className="size-3.5 text-primary" />
-                          <span>Back to Pass 4 ({pass4Comments.length})</span>
+                          <FileText className="size-3.5 text-primary" />
+                          <span>Back to Report</span>
                         </Button>
                         <Button
                           size="sm"
@@ -1837,8 +1800,8 @@ function GradePage() {
                               onClick={() => setIsEditingAfterGrade(false)}
                               className="h-7 px-2.5 rounded-lg text-xs font-medium gap-1.5 cursor-pointer hover:bg-muted"
                             >
-                              <MessageSquare className="size-3 text-primary" />
-                              <span>View Pass 4 Comments ({pass4Comments.length})</span>
+                              <FileText className="size-3 text-primary" />
+                              <span>View Examiner Report</span>
                             </Button>
                           )}
 
@@ -1897,135 +1860,18 @@ function GradePage() {
                       </div>
                     )}
 
-                    {/* Unified Compact Graded Verdict Header (Single source of truth when reviewing Pass 4) */}
-                    {result && !isEditingAfterGrade && (
-                      <div
-                        id="candidate-report-header"
-                        className="rounded-2xl border border-primary/25 bg-primary/[0.03] dark:bg-primary/[0.06] px-4 py-3.5 sm:px-5 sm:py-4 space-y-3 animate-in fade-in"
-                      >
-                        {/* Row 1: Score + Band + AO Pills + Actions */}
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex items-center gap-2.5 flex-wrap">
-                            <div className="px-3 py-1 rounded-xl bg-primary text-primary-foreground font-black text-sm shadow-xs inline-flex items-baseline gap-1">
-                              <span>{result.grading.total_mark}</span>
-                              <span className="text-[11px] font-semibold opacity-80">/ {result.grading.max_mark}</span>
-                            </div>
-                            <Badge variant="outline" className="border-primary/35 bg-primary/10 text-primary font-semibold text-xs">
-                              {result.grading.band}
-                            </Badge>
-                            <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono">
-                              <span className="px-2 py-0.5 rounded-md bg-background/80 border border-border/70 text-foreground">
-                                <span className="text-muted-foreground">AO1</span>{" "}
-                                <strong>{result.grading.ao_breakdown?.knowledge?.awarded ?? 0}/{result.grading.ao_breakdown?.knowledge?.out_of ?? 2}</strong>
-                              </span>
-                              <span className="px-2 py-0.5 rounded-md bg-background/80 border border-border/70 text-foreground">
-                                <span className="text-muted-foreground">AO2</span>{" "}
-                                <strong>{result.grading.ao_breakdown?.analysis?.awarded ?? 0}/{result.grading.ao_breakdown?.analysis?.out_of ?? 6}</strong>
-                              </span>
-                              <span className="px-2 py-0.5 rounded-md bg-background/80 border border-border/70 text-foreground">
-                                <span className="text-muted-foreground">AO3</span>{" "}
-                                <strong>
-                                  {(result.grading.ao_breakdown?.evaluation?.out_of ?? 4) === 0
-                                    ? "N/A"
-                                    : `${result.grading.ao_breakdown?.evaluation?.awarded ?? 0}/${result.grading.ao_breakdown?.evaluation?.out_of ?? 4}`}
-                                </strong>
-                              </span>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            {/* Font Toggle */}
-                            <div className="flex items-center gap-0.5 rounded-lg border border-border/60 bg-background/70 p-0.5 text-[10.5px]">
-                              <button
-                                type="button"
-                                onClick={() => setEssayFont("serif")}
-                                className={cn(
-                                  "px-2 py-0.5 rounded-md transition-all cursor-pointer",
-                                  essayFont === "serif"
-                                    ? "bg-muted text-foreground font-serif font-bold"
-                                    : "text-muted-foreground hover:text-foreground font-serif",
-                                )}
-                              >
-                                Serif
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEssayFont("sans")}
-                                className={cn(
-                                  "px-2 py-0.5 rounded-md transition-all cursor-pointer",
-                                  essayFont === "sans"
-                                    ? "bg-muted text-foreground font-sans font-bold"
-                                    : "text-muted-foreground hover:text-foreground font-sans",
-                                )}
-                              >
-                                Sans
-                              </button>
-                            </div>
-
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setIsEditingAfterGrade(true)}
-                              className="h-7 px-2.5 rounded-lg text-xs font-medium gap-1 cursor-pointer bg-background/80 hover:bg-muted"
-                            >
-                              <PenLine className="size-3 text-muted-foreground" />
-                              <span>Edit</span>
-                            </Button>
-
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => setDetailedBreakdownOpen(true)}
-                              className="h-7 px-3 rounded-lg text-xs font-semibold gap-1.5 cursor-pointer bg-primary text-primary-foreground hover:bg-primary/90 shadow-2xs"
-                            >
-                              <FileText className="size-3" />
-                              <span>View Report</span>
-                            </Button>
-                          </div>
-                        </div>
-
-                        {/* Mobile AO Pills */}
-                        <div className="flex sm:hidden items-center gap-1.5 text-[11px] font-mono flex-wrap">
-                          <span className="px-2 py-0.5 rounded-md bg-background/80 border border-border/70">
-                            AO1 {result.grading.ao_breakdown?.knowledge?.awarded ?? 0}/{result.grading.ao_breakdown?.knowledge?.out_of ?? 2}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-background/80 border border-border/70">
-                            AO2 {result.grading.ao_breakdown?.analysis?.awarded ?? 0}/{result.grading.ao_breakdown?.analysis?.out_of ?? 6}
-                          </span>
-                          <span className="px-2 py-0.5 rounded-md bg-background/80 border border-border/70">
-                            AO3 {(result.grading.ao_breakdown?.evaluation?.out_of ?? 4) === 0
-                              ? "N/A"
-                              : `${result.grading.ao_breakdown?.evaluation?.awarded ?? 0}/${result.grading.ao_breakdown?.evaluation?.out_of ?? 4}`}
-                          </span>
-                        </div>
-
-                        {/* Compact Question + One-Line Examiner Verdict */}
-                        <div className="pt-2 border-t border-border/50 space-y-1">
-                          {question.trim() && (
-                            <p className="text-xs text-foreground/90 font-medium leading-snug line-clamp-2">
-                              <span className="font-mono text-[10.5px] uppercase tracking-wider text-muted-foreground mr-1.5">Question:</span>
-                              {question.trim()}
-                            </p>
-                          )}
-                          {(result.grading.examiner_summary || (result.grading as any).overall_comment) && (
-                            <p className="text-xs text-muted-foreground italic leading-relaxed">
-                              "{stripScoreFractionsFromText(stripStars(result.grading.examiner_summary || (result.grading as any).overall_comment || ""))}"
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Single Integrated Manuscript Mode: Interactive Pass 4 Review when graded, Pure Writing Surface when drafting */}
+                    {/* Side-by-Side Examiner Report & Clean Candidate Script when graded, Pure Writing Surface when drafting */}
                     {result && !isEditingAfterGrade ? (
-                      <Pass4ReviewWorkspace
+                      <GradedReviewWorkspace
+                        grading={result.grading}
+                        question={question}
+                        essayText={essayText}
+                        essayId={result.essayId}
                         paragraphBlocks={paragraphBlocks}
-                        comments={pass4Comments}
-                        activeCommentId={activeCommentId}
-                        onSelectComment={setActiveCommentId}
                         essayFont={essayFont}
-                        isFullMarks={(result.grading.total_mark ?? 0) >= (result.grading.max_mark ?? 12)}
+                        onChangeEssayFont={setEssayFont}
+                        onEditScript={() => setIsEditingAfterGrade(true)}
+                        onOpenSavedThread={(id) => navigate({ to: "/essay/$essayId", params: { essayId: id } })}
                         diagramMatches={inTextDiagrams.matches}
                         onInspectDiagram={(entry) => setPreviewDiagram(entry)}
                       />
@@ -2817,57 +2663,6 @@ function GradePage() {
                   >
                     <Plus className="size-3.5" /> Insert into Script Again
                   </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Scrollable Minimalist Diagnostic Report Popup Modal */}
-          {detailedBreakdownOpen && result && (
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Cambridge 9708 Diagnostic Report"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setDetailedBreakdownOpen(false);
-              }}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-background/75 backdrop-blur-sm p-3 sm:p-6 animate-in fade-in duration-150"
-            >
-              <div className="w-full max-w-4xl max-h-[88vh] flex flex-col bg-card border border-border/80 rounded-2xl shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
-                {/* Sticky Minimalist Header */}
-                <div className="shrink-0 flex items-center justify-between gap-3 px-5 sm:px-7 py-3.5 border-b border-border/60 bg-card">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-                    <div className="px-2.5 py-0.5 rounded-lg bg-primary text-primary-foreground font-black text-xs inline-flex items-baseline gap-0.5 shrink-0">
-                      <span>{result.grading.total_mark}</span>
-                      <span className="text-[10px] font-semibold opacity-80">/{result.grading.max_mark}</span>
-                    </div>
-                    <h3 className="font-bold text-sm sm:text-base text-foreground truncate">
-                      Diagnostic Report
-                    </h3>
-                    <Badge variant="outline" className="border-primary/35 bg-primary/10 text-primary font-semibold text-[11px] shrink-0">
-                      {result.grading.band}
-                    </Badge>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="hidden sm:inline text-[11px] font-mono text-muted-foreground/70">
-                      Esc
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      onClick={() => setDetailedBreakdownOpen(false)}
-                      className="size-8 rounded-lg hover:bg-muted cursor-pointer"
-                      aria-label="Close diagnostic report"
-                    >
-                      <X className="size-4" />
-                    </Button>
-                  </div>
-                </div>
-
-                {/* Independently Scrollable Report Body */}
-                <div className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-7 py-5">
-                  <MarkBreakdown grading={result.grading} question={question} />
                 </div>
               </div>
             </div>
