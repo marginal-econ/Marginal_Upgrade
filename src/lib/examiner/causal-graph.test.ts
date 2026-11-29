@@ -85,6 +85,17 @@ describe("Neuro-Symbolic Causal Graph & Guardrails (V5)", () => {
     expect(nonDef.rmAnnotations.some((a) => a.code === "K")).toBe(false);
   });
 
+  it("catches inverted subsidy incidence phrased with 'very small fall' and inelastic price-fall TR rise", () => {
+    const text = `
+      Due to this inelastic demand, the rightward shift in supply results in only a very small fall in the market price from P1 to P2, whereas producers retain the overwhelming majority of the subsidy per unit as higher net revenue.
+      Moreover, because demand is price inelastic, this fall in price will cause total revenue for solar panel firms to rise substantially.
+    `;
+    const dossier = runNeuroSymbolicAudit(text);
+    const ids = dossier.violations.map((v) => v.ruleId);
+    expect(ids).toContain("SUBSIDY_INCIDENCE_INELASTIC_INVERTED");
+    expect(ids).toContain("PED_REVENUE_INELASTIC_INVERTED");
+  });
+
   it("strips score fractions without leaving dangling 'score of.' prose", () => {
     const cleaned = stripScoreFractionsFromText(
       "Evaluation is balanced, resulting in a top-band score of 10/12.",

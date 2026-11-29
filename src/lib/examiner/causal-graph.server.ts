@@ -138,13 +138,13 @@ const CAMBRIDGE_ECONOMIC_LAWS: EconomicLawRule[] = [
   },
   {
     id: "PED_REVENUE_INELASTIC_INVERTED",
-    law: "When demand is price inelastic (|PED|<1), raising price increases total revenue",
+    law: "When demand is price inelastic (|PED|<1), raising price increases total revenue and lowering price reduces total revenue",
     severity: "moderate",
     violationPattern:
-      /\b(?:price\s+inelastic|inelastic\s+demand|ped\s*(?:<|less\s+than)\s*1)\b[^.!?]{0,85}\b(?:rais(?:e|ing)|higher|increas(?:e|ing))\s+price\b[^.!?]{0,50}\b(?:total\s+revenue\s+(?:falls?|decreases?|drops?)|reduces?\s+total\s+revenue)\b/i,
-    guardPattern: /\b(elastic\s+demand|price\s+elastic|lower(?:ing)?\s+price)\b/i,
+      /\b(?:price\s+inelastic|inelastic\s+demand|ped\s*(?:<|less\s+than)\s*1)\b[^.!?]{0,100}(?:\b(?:rais(?:e|ing)|higher|increas(?:e|ing))\s+price\b[^.!?]{0,60}\b(?:total\s+revenue\s+(?:falls?|decreases?|drops?)|reduces?\s+total\s+revenue)|\b(?:fall|drop|decrease|reduction|cut)\s+in\s+(?:the\s+)?(?:market\s+)?price\b[^.!?]{0,70}\b(?:total\s+revenue\b[^.!?]{0,30}\b(?:rises?|increases?|grows?)|increas(?:e|es|ing)\s+total\s+revenue))\b/i,
+    guardPattern: /\b(elastic\s+demand|price\s+elastic)\b/i,
     explanation:
-      "PED-revenue slip: when demand is price inelastic, a price rise leads to a proportionately smaller fall in quantity demanded, so total revenue INCREASES.",
+      "PED-revenue slip: when demand is price inelastic (|PED| < 1), a price rise increases total revenue and a price fall REDUCES total revenue.",
   },
   {
     id: "INDIRECT_TAX_INCOME_DEF_ERROR",
@@ -169,9 +169,9 @@ const CAMBRIDGE_ECONOMIC_LAWS: EconomicLawRule[] = [
     law: "With a subsidy, price-inelastic demand causes a LARGER fall in price so consumers capture the greater share of the subsidy",
     severity: "moderate",
     violationPattern:
-      /\b(?:demand\s+is\s+(?:relatively\s+|price\s+)?inelastic|inelastic\s+(?:price\s+)?demand|less\s+responsive\s+to\s+(?:the\s+)?fall\s+in\s+price)\b[^.!?]{0,120}\b(?:price\s+(?:decreases?|falls?|drops?|reduces?)\s+(?:by\s+)?(?:only\s+)?a\s+small(?:er)?\s+amount|producers?\s+(?:retain|receive|capture|get|gain)\s+(?:a\s+)?(?:larger|greater|higher|bigger)\s+(?:proportion|share|benefit)|subsid(?:y|ies)\s+(?:causes?\s+subsidies\s+to\s+)?benefit\s+(?:firms|producers?)\s+more)\b/i,
+      /\b(?:demand\s+is\s+(?:relatively\s+|price\s+)?inelastic|inelastic\s+(?:price\s+)?demand|this\s+inelastic\s+demand|less\s+responsive\s+to\s+(?:the\s+)?fall\s+in\s+price)\b[^.!?]{0,160}\b(?:price\s+(?:decreases?|falls?|drops?|reduces?)\s+(?:by\s+)?(?:only\s+)?(?:a\s+)?(?:very\s+)?small(?:er)?\s+amount|(?:only\s+)?(?:a\s+)?(?:very\s+)?small(?:er)?\s+fall\s+in\s+(?:the\s+)?(?:market\s+)?price|producers?\s+(?:retain|receive|capture|get|gain)\s+(?:a\s+|the\s+)?(?:(?:overwhelming\s+)?majority|most|larger|greater|higher|bigger)\s+(?:of\s+the\s+subsidy|proportion|share|benefit)|subsid(?:y|ies)\s+(?:causes?\s+subsidies\s+to\s+)?benefit\s+(?:firms|producers?)\s+more)\b/i,
     guardPattern:
-      /\b(tax(?:es|ation)?|supply\s+is\s+(?:relatively\s+|more\s+)?inelastic|consumers?\s+(?:receive|capture|gain)\s+(?:a\s+)?(?:larger|greater))\b/i,
+      /\b(tax(?:es|ation)?|supply\s+is\s+(?:relatively\s+|more\s+)?inelastic|consumers?\s+(?:receive|capture|gain)\s+(?:a\s+|the\s+)?(?:larger|greater|majority|most))\b/i,
     explanation:
       "Inverted subsidy incidence: when demand is price inelastic (steep D), a rightward/downward supply shift causes a LARGE fall in price, so CONSUMERS capture the larger share of the subsidy (not producers).",
   },

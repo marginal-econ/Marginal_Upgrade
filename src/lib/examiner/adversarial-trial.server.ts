@@ -120,7 +120,7 @@ ${buildAoEvaluationDirective(maxMark, split)}
 ${renderAo3Descriptors(maxMark, split.ao3_marks)}
 
 YOUR JUDICIAL MANDATE:
-1. Verify EVERY Prosecutor allegation and EVERY Defence claim directly against the verbatim student essay below.
+1. Verify EVERY Prosecutor allegation and EVERY Defence claim directly against the verbatim student essay below. NEVER claim "the student argued X" or overturn a Prosecutor inverted-mechanism allegation unless you quote the exact verbatim sentence from STUDENT ESSAY proving the student actually wrote X.
 2. RULE ON THE BLANK-SLATE TEST: Look at what the blind extractor reconstructed WITHOUT seeing the question. If the blind extractor could not reconstruct the required causal chain or reconstructed the wrong policy direction, the Prosecutor wins on AO2 — do NOT auto-complete missing student logic!
 3. OVERTURN FALSE PEDANTRY: If the Prosecutor deducted for essay length on a concise accurate timed script, for "government uses monetary policy", or for an unrequested diagram, rule for the Defence and restore full Level 3 marks.
 4. ENFORCE CAMBRIDGE DISCRIMINATION:
