@@ -46,7 +46,7 @@ describe("GradedReviewWorkspace", () => {
     audited: true,
   };
 
-  it("renders the examiner report and clean essay side by side without inline Pass 4 feedback", () => {
+  it("defaults to showing only the examiner report without inline Pass 4 feedback", () => {
     const html = renderToStaticMarkup(
       <GradedReviewWorkspace
         grading={grading}
@@ -62,9 +62,10 @@ describe("GradedReviewWorkspace", () => {
       />,
     );
 
+    expect(html).toContain("Report Only");
     expect(html).toContain("Side-by-Side");
+    expect(html).toContain("Essay Only");
     expect(html).toContain("Cambridge Examiner Report");
-    expect(html).toContain("Candidate Essay");
     expect(html).toContain("Saved Thread");
 
     expect(html).toContain("9");
@@ -73,10 +74,7 @@ describe("GradedReviewWorkspace", () => {
     expect(html).toContain("Sound explanation of maximum price mechanics with credible evaluation.");
     expect(html).toContain("Compare PES in the short run vs long run.");
 
-    expect(html).toContain("¶1");
-    expect(html).toContain("¶2");
-    expect(html).toContain("¶3");
-    expect(html).toContain("Figure: Maximum Price");
+    expect(html).not.toContain("Candidate Essay");
     expect(html).not.toContain("Pass 4");
     expect(html).not.toContain("Annotated Script");
   });

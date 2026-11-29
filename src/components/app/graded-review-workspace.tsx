@@ -59,7 +59,7 @@ export function GradedReviewWorkspace({
   attachedDiagrams = [],
   onInspectDiagram,
 }: GradedReviewWorkspaceProps) {
-  const [viewMode, setViewMode] = useState<ViewMode>("split");
+  const [viewMode, setViewMode] = useState<ViewMode>("report");
   const [copiedScript, setCopiedScript] = useState(false);
 
   const wordCount = useMemo(
