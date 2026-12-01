@@ -927,8 +927,6 @@ export function matchTutorialByPath(pathname: string): FeatureTutorial | undefin
     return FEATURE_TUTORIALS.find((t) => t.id === "essay-generator");
   if (cleanPath.startsWith("/response-structure"))
     return FEATURE_TUTORIALS.find((t) => t.id === "response-structure");
-  if (cleanPath.startsWith("/live-examiner"))
-    return FEATURE_TUTORIALS.find((t) => t.id === "live-examiner");
   if (cleanPath.startsWith("/definitions"))
     return FEATURE_TUTORIALS.find((t) => t.id === "definitions");
   if (cleanPath.startsWith("/question-bank"))
@@ -941,7 +939,6 @@ export function matchTutorialByPath(pathname: string): FeatureTutorial | undefin
   if (cleanPath.startsWith("/classes")) return FEATURE_TUTORIALS.find((t) => t.id === "classes");
   if (cleanPath.startsWith("/knowledge"))
     return FEATURE_TUTORIALS.find((t) => t.id === "knowledge");
-  if (cleanPath.startsWith("/chat")) return FEATURE_TUTORIALS.find((t) => t.id === "chat");
   if (cleanPath.startsWith("/settings")) return FEATURE_TUTORIALS.find((t) => t.id === "settings");
   if (cleanPath.startsWith("/dashboard"))
     return FEATURE_TUTORIALS.find((t) => t.id === "dashboard");

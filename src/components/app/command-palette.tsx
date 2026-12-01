@@ -254,23 +254,6 @@ export function CommandPalette({
         },
       },
       {
-        id: "page-econgpt",
-        title: "Marginal Tutor (AI Economics Assistant)",
-        subtitle: "Specialized Economics AI tutor with live interactive graphs, examples & verified syllabus facts",
-        category: "pages",
-        categoryLabel: "Core Practice",
-        icon: MessageSquare,
-        iconBg: "bg-emerald-500/10",
-        iconColor: "text-emerald-500",
-        badge: "AI Tutor",
-        badgeTone: "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
-        keywords: ["chat", "econgpt", "chatgpt", "tutor", "explain", "graph", "concept", "help", "ai"],
-        onSelect: () => {
-          navigate({ to: "/chat", search: {} as any });
-          onOpenChange(false);
-        },
-      },
-      {
         id: "page-definitions",
         title: "Definitions Hub",
         subtitle: "7,000+ Cambridge 9708 syllabus definitions, command words, and flashcard drills",
@@ -301,40 +284,6 @@ export function CommandPalette({
         keywords: ["diagrams", "curves", "micro", "macro", "ad-as", "ppc", "externality", "monopoly", "tariff"],
         onSelect: () => {
           navigate({ to: "/diagrams", search: {} as any });
-          onOpenChange(false);
-        },
-      },
-      {
-        id: "page-diagram-lab",
-        title: "Diagram CAD Library (Interactive)",
-        subtitle: "19 interactive Cambridge 9708 vector models with live sliders, surplus, DWL, profit & SVG export",
-        category: "pages",
-        categoryLabel: "Syllabus Hub",
-        icon: Sliders,
-        iconBg: "bg-emerald-500/10",
-        iconColor: "text-emerald-500",
-        badge: "Vector CAD",
-        badgeTone: "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
-        keywords: ["cad", "diagram lab", "interactive", "sandbox", "graph", "curves", "tax", "monopoly", "lorenz", "phillips", "ppc"],
-        onSelect: () => {
-          navigate({ to: "/diagram-lab", search: {} as any });
-          onOpenChange(false);
-        },
-      },
-      {
-        id: "page-examples",
-        title: "Real-World Examples & Essay Integration Bank",
-        subtitle: "High-value Cambridge 9708 case studies with AO2 integration chains, A* sentences & AO3 evaluation pivots",
-        category: "pages",
-        categoryLabel: "Syllabus Hub",
-        icon: Globe2,
-        iconBg: "bg-amber-500/10",
-        iconColor: "text-amber-500",
-        badge: "AO2 & AO3",
-        badgeTone: "border-amber-500/30 text-amber-600 dark:text-amber-400 bg-amber-500/10",
-        keywords: ["examples", "real world", "case studies", "evidence", "integration", "ao2", "ao3", "essay", "sugar tax", "tariff", "inflation"],
-        onSelect: () => {
-          navigate({ to: "/examples", search: {} as any });
           onOpenChange(false);
         },
       },

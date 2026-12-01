@@ -70,7 +70,7 @@ const SEARCH_PLACEHOLDERS = [
 
 const QUICK_SEARCH_CHIPS: Array<{
   label: string;
-  action: "grade" | "definitions" | "diagram" | "mcq" | "live";
+  action: "grade" | "definitions" | "diagram" | "mcq";
   query?: string;
   marks?: 8 | 12 | 20;
 }> = [
@@ -86,7 +86,6 @@ const QUICK_SEARCH_CHIPS: Array<{
     query: "Evaluate whether monetary policy is the best way to reduce cost-push inflation.",
     marks: 20,
   },
-  { label: "Live Examiner", action: "live" },
   { label: "PED definition", action: "definitions", query: "Price Elasticity of Demand" },
   { label: "AD/AS Diagram", action: "diagram" },
   { label: "Paper 1 & 3 MCQs", action: "mcq" },
@@ -114,26 +113,6 @@ const WORKSPACE_DIRECTORY: Array<{
   iconColor: string;
 }> = [
   {
-    id: "ws-econgpt",
-    title: "Marginal Tutor",
-    subtitle: "AI Economics assistant — interactive graphs, real examples & syllabus facts",
-    to: "/chat",
-    badge: "AI Tutor",
-    keywords: ["chat", "gpt", "econgpt", "tutor", "explain", "learn", "help", "graph", "chatbot", "ai"],
-    icon: MessageSquare,
-    iconColor: "text-emerald-500",
-  },
-  {
-    id: "ws-live",
-    title: "Live Examiner",
-    subtitle: "Real-time line-by-line essay coaching, running mark & checklist",
-    to: "/live-examiner",
-    badge: "Live AI",
-    keywords: ["live", "examiner", "coach", "typing", "real-time", "checklist", "line"],
-    icon: Zap,
-    iconColor: "text-indigo-500",
-  },
-  {
     id: "ws-grade",
     title: "Essay Grader & Vision OCR",
     subtitle: "Full Paper 2 & 4 AO1/AO2/AO3 marking, photo upload & rewrites",
@@ -146,7 +125,7 @@ const WORKSPACE_DIRECTORY: Array<{
   {
     id: "ws-mcq",
     title: "MCQ Past Paper Suite",
-    subtitle: "1,400+ Paper 1 & Paper 3 questions with per-option distractor logic",
+    subtitle: "220 complete Paper 1 & Paper 3 past papers (2010–2026) with balanced explanations",
     to: "/mcq-live",
     badge: "P1 & P3",
     keywords: ["mcq", "multiple choice", "paper 1", "paper 3", "past paper", "quiz"],
@@ -185,12 +164,12 @@ const WORKSPACE_DIRECTORY: Array<{
   },
   {
     id: "ws-diagrams",
-    title: "Diagram CAD Lab",
-    subtitle: "19 interactive Cambridge 9708 vector models with live welfare readouts",
-    to: "/diagram-lab",
-    badge: "19 Models",
-    keywords: ["diagram", "graph", "curve", "shift", "cad", "ad/as", "monopoly", "tax", "tariff"],
-    icon: Sliders,
+    title: "Diagram Library",
+    subtitle: "69 Cambridge 9708 exam convention diagrams with label-by-label commentary",
+    to: "/diagrams",
+    badge: "69 Models",
+    keywords: ["diagram", "graph", "curve", "shift", "ad/as", "monopoly", "tax", "tariff"],
+    icon: LineChart,
     iconColor: "text-violet-500",
   },
   {
@@ -202,16 +181,6 @@ const WORKSPACE_DIRECTORY: Array<{
     keywords: ["definition", "glossary", "terms", "flashcard", "ao1", "meaning"],
     icon: BookText,
     iconColor: "text-sky-500",
-  },
-  {
-    id: "ws-examples",
-    title: "Real-World Examples Bank",
-    subtitle: "Curated micro, macro & trade evidence for AO2 and AO3 evaluation",
-    to: "/examples",
-    badge: "Case Bank",
-    keywords: ["example", "real world", "case", "evidence", "application", "evaluation"],
-    icon: Globe2,
-    iconColor: "text-emerald-500",
   },
   {
     id: "ws-bank",
@@ -549,19 +518,6 @@ export function DashboardPage() {
 
     // 2. Direct prompt launch actions (always helpful when typing a topic or essay question)
     out.push({
-      id: "act-econgpt",
-      group: "Launch",
-      title: `Ask Marginal Tutor "${q.length > 44 ? `${q.slice(0, 44)}…` : q}"`,
-      subtitle: "Instant clear explanation, diagram & verified Cambridge 9708 facts",
-      badge: "AI Tutor",
-      icon: MessageSquare,
-      iconColor: "text-emerald-500",
-      onSelect: () => {
-        setSearchFocused(false);
-        navigate({ to: "/chat", search: { q } as any });
-      },
-    });
-    out.push({
       id: "act-grade",
       group: "Launch",
       title: `Grade "${q.length > 52 ? `${q.slice(0, 52)}…` : q}"`,
@@ -572,19 +528,6 @@ export function DashboardPage() {
       onSelect: () => {
         setSearchFocused(false);
         navigate({ to: "/grade", search: { q } as any });
-      },
-    });
-    out.push({
-      id: "act-live",
-      group: "Launch",
-      title: "Practice line-by-line in Live Examiner",
-      subtitle: "Real-time running mark, rubric checklist & next-mark hints",
-      badge: "Live AI",
-      icon: Zap,
-      iconColor: "text-indigo-500",
-      onSelect: () => {
-        setSearchFocused(false);
-        navigate({ to: "/live-examiner" });
       },
     });
 
@@ -614,7 +557,7 @@ export function DashboardPage() {
       }
     }
 
-    // 4. Matching Interactive Diagrams (top 2)
+    // 4. Matching Diagrams (top 2)
     let diagCount = 0;
     for (const d of DIAGRAMS) {
       if (
@@ -627,12 +570,12 @@ export function DashboardPage() {
           group: "Diagrams",
           title: d.title,
           subtitle: `${d.section} · ${d.topic}`,
-          badge: "CAD Lab",
+          badge: "Diagram Library",
           icon: LineChart,
           iconColor: "text-violet-500",
           onSelect: () => {
             setSearchFocused(false);
-            navigate({ to: "/diagram-lab" });
+            navigate({ to: "/diagrams", search: { q: d.title } as any });
           },
         });
         diagCount++;
@@ -683,10 +626,8 @@ export function DashboardPage() {
     const ql = q.toLowerCase();
     if (ql.includes("mcq") || ql.includes("paper 1") || ql.includes("paper 3")) {
       navigate({ to: "/mcq-live" });
-    } else if (ql.includes("live") || ql.includes("coach")) {
-      navigate({ to: "/live-examiner" });
     } else if (ql.includes("diagram") || ql.includes("graph") || ql.includes("curve")) {
-      navigate({ to: "/diagram-lab" });
+      navigate({ to: "/diagrams", search: { q } as any });
     } else {
       navigate({ to: "/grade", search: { q } as any });
     }
@@ -708,12 +649,10 @@ export function DashboardPage() {
   const handleChipClick = (chip: (typeof QUICK_SEARCH_CHIPS)[number]) => {
     if (chip.action === "grade") {
       navigate({ to: "/grade", search: { q: chip.query, marks: chip.marks } as any });
-    } else if (chip.action === "live") {
-      navigate({ to: "/live-examiner" });
     } else if (chip.action === "definitions") {
       navigate({ to: "/definitions", search: { q: chip.query } });
     } else if (chip.action === "diagram") {
-      navigate({ to: "/diagram-lab" });
+      navigate({ to: "/diagrams" });
     } else if (chip.action === "mcq") {
       navigate({ to: "/mcq-live" });
     }
@@ -979,33 +918,32 @@ export function DashboardPage() {
           </div>
         </section>
 
-        {/* ── BAND 2: Three Dedicated Core Workspaces (Live Examiner · Essay Grader · MCQ) ── */}
+        {/* ── BAND 2: Three Dedicated Core Workspaces (Essay Grader · MCQ · Data Response) ── */}
         <section aria-label="Core Workspaces" className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-          {/* SPACE 1: LIVE EXAMINER */}
-          <div className="group relative overflow-hidden rounded-2xl border border-indigo-500/30 bg-gradient-to-br from-indigo-500/[0.09] via-card to-card p-5 shadow-xs hover:border-indigo-500/55 hover:shadow-md transition-all flex flex-col justify-between">
-            <div className="pointer-events-none absolute -right-10 -top-10 size-32 rounded-full bg-indigo-500/15 blur-2xl" />
+          {/* SPACE 1: DATA RESPONSE STUDIO */}
+          <div className="group relative overflow-hidden rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/[0.09] via-card to-card p-5 shadow-xs hover:border-emerald-500/55 hover:shadow-md transition-all flex flex-col justify-between">
+            <div className="pointer-events-none absolute -right-10 -top-10 size-32 rounded-full bg-emerald-500/15 blur-2xl" />
             <div className="relative z-10 space-y-3">
               <div className="flex items-center justify-between gap-2">
-                <div className="size-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-500 group-hover:scale-105 transition-transform">
-                  <Zap className="size-5" />
+                <div className="size-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-500 group-hover:scale-105 transition-transform">
+                  <FileSpreadsheet className="size-5" />
                 </div>
-                <Badge className="bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border-indigo-500/30 text-[10px] font-mono font-bold gap-1.5">
-                  <span className="size-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  LIVE AI COACH
+                <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30 text-[10px] font-mono font-bold">
+                  P2 &amp; P4 SECTION A
                 </Badge>
               </div>
 
               <div>
                 <h2 className="text-base sm:text-lg font-extrabold tracking-tight text-foreground">
-                  Live Examiner
+                  Data Response Studio
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
-                  Write line by line with a running mark estimate, live rubric checklist, and instant A* next-mark hints.
+                  Practice official Section A case studies, Table 1.1 interpretations, OFR calculations, and itemized mark-scheme grading.
                 </p>
               </div>
 
               <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {["Running Mark", "Rubric Checklist", "Intro · Analysis · Eval"].map((tag) => (
+                {["30 Official Extracts", "Table 1.1 & OFR", "Point-by-Point Ledger"].map((tag) => (
                   <span
                     key={tag}
                     className="text-[10.5px] font-medium px-2 py-0.5 rounded-md bg-muted/60 border border-border/60 text-muted-foreground"
@@ -1020,11 +958,11 @@ export function DashboardPage() {
               <Button
                 asChild
                 size="sm"
-                className="w-full h-9 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold gap-1.5 shadow-xs"
+                className="w-full h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold gap-1.5 shadow-xs"
               >
-                <Link to="/live-examiner">
-                  <Zap className="size-3.5" />
-                  <span>Open Live Examiner</span>
+                <Link to="/data-response">
+                  <FileSpreadsheet className="size-3.5" />
+                  <span>Open Data Response</span>
                   <ArrowRight className="size-3.5 ml-auto" />
                 </Link>
               </Button>
@@ -1360,22 +1298,19 @@ export function DashboardPage() {
           <div className="lg:col-span-4 rounded-2xl border border-border/80 bg-card/90 p-3.5 shadow-xs flex flex-col justify-between gap-2.5">
             <div className="flex items-center justify-between px-1">
               <span className="text-xs font-bold text-foreground tracking-tight">More 9708 Tools</span>
-              <Link
-                to="/chat"
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 text-[10.5px] font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors"
-              >
-                <MessageSquare className="size-3" /> AI Tutor
-              </Link>
+              <Badge variant="outline" className="text-[10px] font-mono">
+                Syllabus Core
+              </Badge>
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5 flex-1">
               {[
-                { to: "/chat", label: "Marginal Tutor", tag: "AI · Live Graphs", icon: MessageSquare, color: "text-emerald-500" },
                 { to: "/data-response", label: "Data Response", tag: "P2 & P4 Sec A", icon: FileSpreadsheet, color: "text-emerald-500" },
                 { to: "/essay-generator", label: "ECR Models", tag: "20/20 Essays", icon: Wand2, color: "text-purple-500" },
-                { to: "/diagram-lab", label: "Diagram Lab", tag: "19 CAD Models", icon: Sliders, color: "text-violet-500" },
+                { to: "/diagrams", label: "Diagram Library", tag: "69 Exam Models", icon: LineChart, color: "text-violet-500" },
                 { to: "/definitions", label: "Definitions", tag: "200+ Terms", icon: BookText, color: "text-sky-500" },
-                { to: "/examples", label: "Examples Bank", tag: "AO2 & AO3", icon: Globe2, color: "text-emerald-500" },
+                { to: "/question-bank", label: "Question Bank", tag: "Past Prompts", icon: LibraryBig, color: "text-indigo-500" },
+                { to: "/command-words", label: "Command Words", tag: "AO1–AO3 Guide", icon: Target, color: "text-amber-500" },
               ].map((tool) => {
                 const Icon = tool.icon;
                 return (
@@ -1730,9 +1665,9 @@ function EducatorDashboardView({
               <div className="size-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary">
                 <PenLine className="size-5" />
               </div>
-              <h2 className="text-base font-extrabold text-foreground">Essay Grader &amp; Live Examiner</h2>
+              <h2 className="text-base font-extrabold text-foreground">Essay Grader &amp; Data Response</h2>
               <p className="text-xs text-muted-foreground leading-relaxed">
-                Evaluate scripts against calibrated 9708 mark schemes or demonstrate live line-by-line marking in class.
+                Evaluate scripts against calibrated 9708 mark schemes or practice Section A Data Response extracts in class.
               </p>
             </div>
             <div className="mt-5 flex gap-2">
@@ -1740,7 +1675,7 @@ function EducatorDashboardView({
                 <Link to="/grade">Grade Essay</Link>
               </Button>
               <Button asChild size="sm" variant="outline" className="h-9 px-3 rounded-xl text-xs font-semibold">
-                <Link to="/live-examiner">Live AI</Link>
+                <Link to="/data-response">Section A</Link>
               </Button>
             </div>
           </div>

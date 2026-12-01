@@ -128,20 +128,15 @@ function DiagramLibraryPage() {
         title="Diagram library"
         description={`${DIAGRAMS.length} Cambridge 9708 diagrams drawn to exam convention — with label definitions, examiner tips, common mistakes and real-world examples.`}
         action={
-          <div className="flex items-center gap-2">
-            <Link to="/diagram-lab" search={{}}>
-              <Button variant="secondary" size="sm" className="gap-1.5">
-                <Sliders className="size-4" /> Open Interactive CAD Lab
-              </Button>
-            </Link>
-            {me.data?.isAdmin ? (
+          me.data?.isAdmin ? (
+            <div className="flex items-center gap-2">
               <Link to="/admin" search={{ tab: "diagrams" }}>
                 <Button size="sm" className="gap-1.5">
                   <Plus className="size-4" /> Add custom diagram
                 </Button>
               </Link>
-            ) : null}
-          </div>
+            </div>
+          ) : null
         }
       />
 

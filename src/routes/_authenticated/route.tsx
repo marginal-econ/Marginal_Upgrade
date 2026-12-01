@@ -19,6 +19,10 @@ export const Route = createFileRoute("/_authenticated")({
     meta: [{ name: "robots", content: "noindex, nofollow" }],
   }),
   beforeLoad: async ({ location }) => {
+    const blockedPrefixes = ["/live-examiner", "/chat", "/diagram-lab", "/examples"];
+    if (blockedPrefixes.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`))) {
+      throw redirect({ to: "/dashboard" });
+    }
     try {
       // Fast-path: read cached session from localStorage in 0ms without blocking route entry on a network call
       const { data: sessionData } = await supabase.auth.getSession();
