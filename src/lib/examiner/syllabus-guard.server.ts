@@ -10,6 +10,8 @@
 
 import { chat } from "../ai.server";
 import { MODEL_FAST } from "./config";
+import { extractFirstJsonObject } from "./json";
+import { callOrthogonalFamily, hasHealthyGroqKey, hasHealthyNvidiaKey } from "./multi-family-pool.server";
 
 export class OffSyllabusError extends Error {
   readonly detectedSubject: string;
@@ -171,15 +173,34 @@ Respond ONLY with a valid JSON object in this format:
   "reason": string
 }`;
 
-    const res = await chat({
-      model: MODEL_FAST,
-      temperature: 0,
-      json: true,
-      messages: [{ role: "user", content: prompt }],
-      maxCompletionTokens: 400,
-    });
+    let rawText = "";
+    const [groqReady, nvidiaReady] = await Promise.all([
+      hasHealthyGroqKey("openai_20b").catch(() => false),
+      hasHealthyNvidiaKey("nvidia_lightning_30b").catch(() => false),
+    ]);
+    if (groqReady || nvidiaReady) {
+      const fastRes = await callOrthogonalFamily({
+        family: groqReady ? "openai_20b" : "nvidia_lightning_30b",
+        temperature: 0,
+        json: true,
+        messages: [{ role: "user", content: prompt }],
+        maxCompletionTokens: 300,
+        timeoutMs: 10000,
+        feature: "syllabus_guard_v10",
+      });
+      rawText = fastRes.text;
+    } else {
+      const res = await chat({
+        model: MODEL_FAST,
+        temperature: 0,
+        json: true,
+        messages: [{ role: "user", content: prompt }],
+        maxCompletionTokens: 400,
+      });
+      rawText = res.text;
+    }
 
-    const parsed = JSON.parse(res.text.trim()) as {
+    const parsed = (extractFirstJsonObject(rawText) ?? {}) as {
       isEconomics?: boolean;
       detectedSubject?: string;
       reason?: string;

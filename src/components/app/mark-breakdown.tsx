@@ -102,11 +102,16 @@ const AO_META = [
         if (awarded >= 1) return "Level 1 (Generic / Token)";
         return "No Evaluation";
       }
+      if (max === 6) {
+        // Official Cambridge 9708 Paper 4 Table B (AO3 Evaluation: 6 marks -> Level 0, Level 1 [1–3], Level 2 [4–6])
+        if (awarded >= 4) return "Level 2 (Substantiated Judgement)";
+        if (awarded >= 1) return "Level 1 (Limited / Unsubstantiated)";
+        return "No Evaluation";
+      }
       const pct = max > 0 ? awarded / max : 0;
-      if (pct >= 0.7) return "Level 3 (Substantiated)";
-      if (pct >= 0.35) return "Level 2 (Sound)";
-      if (awarded === 0) return "No Evaluation";
-      return "Level 1 (Superficial)";
+      if (pct >= 0.65) return "Level 2 (Substantiated)";
+      if (awarded >= 1) return "Level 1 (Limited)";
+      return "No Evaluation";
     },
   },
 ];
@@ -302,11 +307,15 @@ ${actionableFeedback.map((f, i) => `${i + 1}. ${stripStars(f)}`).join("\n")}`;
               </div>
 
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                {grading.audited && (
-                  <span className="inline-flex items-center gap-1 text-primary font-medium text-[11px] bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20">
-                    <ShieldCheck className="size-3" /> Dual-Pass Audited
+                {grading.ensemble_panel?.pipelineVersion ? (
+                  <span className="inline-flex items-center gap-1 text-primary font-semibold text-[11px] bg-primary/10 px-2 py-0.5 rounded-full border border-primary/25">
+                    <ShieldCheck className="size-3" /> {grading.ensemble_panel.pipelineVersion}
                   </span>
-                )}
+                ) : grading.audited ? (
+                  <span className="inline-flex items-center gap-1 text-primary font-medium text-[11px] bg-primary/10 px-2 py-0.5 rounded-full border border-primary/20">
+                    <ShieldCheck className="size-3" /> Multi-Pass Audited
+                  </span>
+                ) : null}
                 {Boolean(grading.latencyMs) && (
                   <span className="inline-flex items-center gap-1 font-mono text-[11px] bg-muted/50 px-2 py-0.5 rounded-full border border-border/60">
                     <Clock className="size-3" /> Graded in {Math.round(grading.latencyMs! / 1000)}s

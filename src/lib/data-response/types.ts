@@ -39,6 +39,7 @@ export type DataResponseQuestion = {
   calculationGuidance?: {
     formula?: string;
     correctAnswer?: string;
+    acceptedAnswers?: string[];
     ofrApplies?: boolean;
     markingSteps?: string[];
     steps?: string[];
@@ -116,6 +117,16 @@ export type DiagramEvaluationResult = {
   equilibriumLabelled: boolean;
   examinerComment: string;
   marksAwarded: number;
+  maxMarks?: number;
+};
+
+export type PointLedgerItem = {
+  criterion: string;
+  marksAwarded: number;
+  maxMarks: number;
+  ao: "AO1" | "AO2" | "AO3";
+  verbatimEvidence?: string;
+  reason: string;
 };
 
 export type SpecificCriterionMet = {
@@ -147,6 +158,7 @@ export type QuestionEvaluationResult = {
     evaluativeComment?: string;
   };
   diagramEvaluation?: DiagramEvaluationResult;
+  pointBreakdown?: PointLedgerItem[];
   specificCriteriaMet?: SpecificCriterionMet[];
   examinerRationale: string;
   evidenceQuotes: string[];
@@ -162,9 +174,11 @@ export type DataResponseSubmissionResult = {
   paperId: string;
   paperTitle: string;
   subjectCode: string;
+  qualificationLevel?: "as" | "a2";
   totalMarksAwarded: number;
   maxTotalMarks: number;
   percentage: number;
+  cambridgeGrade?: string;
   overallBand: string;
   examinerExecutiveSummary: string;
   questionResults: Record<string, QuestionEvaluationResult>;

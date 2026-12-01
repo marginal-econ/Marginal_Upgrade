@@ -169,11 +169,23 @@ export const gradeDataResponseSubmission = createServerFn({ method: "POST" })
     const submissionResult = await gradeFullDataResponsePaper({
       paper,
       answers: data.answers,
-      candidateName: data.candidateName || "Admin Test Candidate",
+      candidateName: data.candidateName || "Candidate Submission",
+      userId: context.userId,
     });
 
-    // Save Submission Result to storage
+    // Persist Submission Result reliably (DB definitions record + best-effort storage)
     const admin = getAdmin();
+    try {
+      await admin.from("definitions").insert({
+        term: `__SYS_DR_SUB_${context.userId}_${submissionResult.id}`,
+        definition_text: JSON.stringify(submissionResult),
+        category: "data_response_submission",
+        source_label: paper.id,
+      });
+    } catch (dbErr) {
+      console.warn("Could not persist Data Response submission to DB:", dbErr);
+    }
+
     try {
       const subFilePath = `${SUBMISSIONS_PREFIX}/${submissionResult.id}.json`;
       await admin.storage
@@ -182,16 +194,19 @@ export const gradeDataResponseSubmission = createServerFn({ method: "POST" })
           contentType: "application/json",
           upsert: true,
         });
+    } catch {
+      /* optional storage mirror */
+    }
 
-      // Log AI usage
+    try {
       await admin.from("ai_usage_log").insert({
         user_id: context.userId,
         feature: "data_response_grading",
-        model: "gemini-3.8-flash",
+        model: "marginal-v10-data-response",
         ok: true,
       });
-    } catch (saveErr) {
-      console.warn("Could not save submission to storage:", saveErr);
+    } catch {
+      /* non-blocking telemetry */
     }
 
     return { result: submissionResult };

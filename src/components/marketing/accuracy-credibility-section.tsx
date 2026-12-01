@@ -80,9 +80,9 @@ const AUDITED_SCRIPTS: AuditedScript[] = [
     source: "Cambridge International ECR (A2 Paper 4)",
     cambridgeMark: 17,
     totalMarks: 20,
-    cambridgeBand: "Level 4 (AO1/2 11/12, AO3 6/8)",
+    cambridgeBand: "Level 3 Table A + Level 2 Table B (AO1/2 12/14, AO3 5/6)",
     marginalMark: 16,
-    marginalBand: "Level 4 (AO1/2 10/12, AO3 6/8)",
+    marginalBand: "Level 3 Table A + Level 2 Table B (AO1/2 11/14, AO3 5/6)",
     generalAiMark: 20,
     varianceNote: "Within 1 Mark (5% variance)",
     examinerNotes:
@@ -97,9 +97,9 @@ const AUDITED_SCRIPTS: AuditedScript[] = [
     source: "Cambridge March 2025 Paper 4 Series",
     cambridgeMark: 9,
     totalMarks: 20,
-    cambridgeBand: "Level 2 (AO1/2 7/12, AO3 2/8)",
+    cambridgeBand: "Level 2 Table A + Level 1 Table B (AO1/2 7/14, AO3 2/6)",
     marginalMark: 9,
-    marginalBand: "Level 2 (AO1/2 7/12, AO3 2/8)",
+    marginalBand: "Level 2 Table A + Level 1 Table B (AO1/2 7/14, AO3 2/6)",
     generalAiMark: 15,
     varianceNote: "Exact Match (0 variance)",
     examinerNotes:

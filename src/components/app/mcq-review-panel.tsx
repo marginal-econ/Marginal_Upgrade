@@ -856,7 +856,7 @@ export function McqQuestionReviewList({
                         return (
                           <div className="space-y-2">
                             <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span className="font-semibold text-primary text-[11px] truncate">
+                              <span className="font-semibold text-primary text-[11px] leading-snug">
                                 {formatted.concept ?? (explanation.diagnostic ? stripStars(explanation.diagnostic.concept) : `Q${q.number} Breakdown`)}
                               </span>
                               <div className="flex items-center gap-1">
@@ -922,10 +922,37 @@ export function McqQuestionReviewList({
                                   >
                                     {formatted.line3.badge}
                                   </Badge>
-                                  <p className="text-[11px] text-foreground/85 leading-snug">
+                                  <p className="text-[11px] text-foreground/85 leading-relaxed">
                                     {formatted.line3.text}
                                   </p>
                                 </div>
+                              ) : null}
+
+                              {/* Compact per-option elimination summary when available */}
+                              {formatted.optionNotes && Object.keys(formatted.optionNotes).length > 1 ? (
+                                <details className="pt-1 border-t border-border/50">
+                                  <summary className="cursor-pointer text-[10px] font-semibold text-muted-foreground hover:text-foreground select-none">
+                                    Why other options are wrong (A–D)
+                                  </summary>
+                                  <div className="mt-1.5 space-y-1 text-[11px] text-muted-foreground">
+                                    {(["A", "B", "C", "D"] as const)
+                                      .filter((opt) => formatted.optionNotes?.[opt])
+                                      .map((opt) => (
+                                        <p key={opt} className="leading-snug">
+                                          <strong
+                                            className={
+                                              opt === q.correct_answer
+                                                ? "text-emerald-600 dark:text-emerald-400"
+                                                : "text-foreground/80"
+                                            }
+                                          >
+                                            {opt}:
+                                          </strong>{" "}
+                                          {formatted.optionNotes![opt]}
+                                        </p>
+                                      ))}
+                                  </div>
+                                </details>
                               ) : null}
                             </div>
                           </div>

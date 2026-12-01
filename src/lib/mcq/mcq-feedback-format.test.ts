@@ -21,12 +21,13 @@ describe("MCQ Precise 3-Line Feedback Formatter", () => {
       expect(res).toBe("A PED of 0.5 means demand is price inelastic.");
     });
 
-    it("clamps run-on sentences to avoid grueling long paragraphs", () => {
+    it("clamps extreme run-on sentences cleanly at a clause boundary without chopping words", () => {
       const longSentence =
-        "When an indirect tax is levied on a good with price-inelastic demand, the burden of the tax falls primarily on the consumers because suppliers are able to pass the majority of the cost increase forward onto buyers through higher prices, leaving producer surplus relatively protected.";
-      const res = extractSinglePunchySentence(longSentence, 150);
-      expect(res.length).toBeLessThanOrEqual(160);
-      expect(res).toMatch(/[.…]$/);
+        "When an indirect tax is levied on a good with price-inelastic demand, the burden of the tax falls primarily on the consumers, because suppliers pass most of the cost forward through higher prices; producer surplus stays relatively protected across the entire market.";
+      const res = extractSinglePunchySentence(longSentence, 160);
+      expect(res.length).toBeLessThanOrEqual(170);
+      expect(res).toMatch(/\.$/);
+      expect(res).not.toContain("…");
     });
   });
 
@@ -152,7 +153,7 @@ describe("MCQ Precise 3-Line Feedback Formatter", () => {
       expect(lines).toHaveLength(3);
     });
 
-    it("compresses a verbose 250-word multi-card legacy explanation into strictly 3 short lines", () => {
+    it("keeps a verbose 250-word legacy explanation complete (zero ellipsis cutoffs) yet concise across 3 balanced lines", () => {
       const verboseLegacy = `
 price barrier to restrict access. Second, the tourist finds the beach overcrowded, which proves the good is rival in consumption because the presence of other users reduces the utility or space available to the tourist. Since the beach satisfies both conditions of excludability and rivalry, it is classified as a private good under Cambridge 9708 conventions, even though it is government-owned.
 
@@ -174,11 +175,14 @@ Check for the two keywords: 'pays' (indicates excludable) and 'overcrowded' (ind
       });
 
       expect(result.line1.badge).toBe("Option D");
-      expect(result.line1.text.length).toBeLessThan(125);
+      expect(result.line1.text).not.toContain("…");
+      expect(result.line1.text.length).toBeLessThanOrEqual(290);
       expect(result.line2.badge).toBe("Trap Avoided");
-      expect(result.line2.text.length).toBeLessThan(120);
+      expect(result.line2.text).not.toContain("…");
+      expect(result.line2.text.length).toBeLessThanOrEqual(260);
       expect(result.line3.badge).toBe("Takeaway");
-      expect(result.line3.text.length).toBeLessThan(110);
+      expect(result.line3.text).not.toContain("…");
+      expect(result.line3.text.length).toBeLessThanOrEqual(240);
 
       const lines = result.plainText.split("\n");
       expect(lines).toHaveLength(3);

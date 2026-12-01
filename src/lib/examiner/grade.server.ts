@@ -1,7 +1,15 @@
 /**
- * Marginal Engine V9 (Maxed-Out) — Lean Adversarial Trial, Full-Length Comparative Judge,
- * Locked Question Contract, Credit Ledger, Anti-Fluency & 550B Principal Judge
- * (100% NVIDIA NIM + Groq Only, Zero Gemini)
+ * Marginal Engine V10 — Dual-Tier Cambridge 9708 Essay Grader
+ *   - V10-Frontier (Paid/Teacher/Admin): Maxed-out 9-channel heterogeneous panel across ALL tariffs
+ *     (Question Contract First + Neuro-Symbolic Audit + Prosecutor + Defence + Independent G3 +
+ *     Decomposed AO + Dynamic Rubric + Paragraph Credit Ledger + Anti-Fluency Gap Audit +
+ *     Blank-Slate Causal Reconstruction + Full-Length Comparative/Twins + 550B Principal Judge +
+ *     V10 Bayesian-Ordinal Calibration + Mark-Locked Diagnostic Refiner).
+ *   - V10-Lite (Free users): Lean high-accuracy 5-channel orthogonal panel across ALL tariffs
+ *     (Deterministic Archetype + Neuro-Symbolic Audit + Prosecutor + Orthogonal Defence +
+ *     Decomposed AO + Anti-Fluency + Comparative/Rubric + Truly Orthogonal Tie-Breaker Judge +
+ *     V10 Bayesian-Ordinal Calibration + Conditional Mark-Locked Coherence Refiner).
+ * (100% NVIDIA NIM + Groq + OpenRouter Failover, Zero Pass 4)
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
@@ -41,7 +49,7 @@ import {
 } from "./question-contract.server";
 import { runDynamicRubricAudit, type RubricAuditResult } from "./rubric-auditor.server";
 import { runQuestionTwinsPlacement } from "./question-twins.server";
-import { computeV9CalibratedMark, type PanelChannelSignal } from "./v9-calibration.server";
+import { computeV10CalibratedMark, type PanelChannelSignal } from "./v9-calibration.server";
 import {
   buildAoEvaluationDirective,
   buildPaperScopeDirective,
@@ -194,6 +202,9 @@ export type GradeOptions = {
   auditPass?: boolean;
   topicId?: string | null;
   markSchemeImageDataUrls?: string[];
+  /** Explicit V10 tier selector ("frontier" = maxed-out panel, "lite" = free-tier high-accuracy panel). */
+  pipelineTier?: "frontier" | "lite";
+  /** Legacy flag mapped to V10-Lite when `pipelineTier` is not explicitly provided. */
   isBudgetTier?: boolean;
   userId?: string;
   skipSyllabusPreflight?: boolean;
@@ -319,19 +330,18 @@ export async function gradeEssay(
 
   const isEightMarker = maxMark <= 8;
   const runSinglePass = options.auditPass === false;
-  // Best-per-tariff routing for maximum accuracy (90.6% overall):
-  // - 8m & 12m: V9-Fast (88.9% on 8m, 89.2% on 12m, ~9-12s, 0 failures)
-  // - 20m: V9-Max (92.5% on 20m, 1.50 MAE with full Rubric + Blank-Slate + 550B Judge)
-  const runBudgetFastPath = !runSinglePass && maxMark < 20;
+  // Production release defaults all gradings to V10-Lite (V10-Frontier held back on feat/v10-full-upgrade-saved).
+  const isLiteTier = options.pipelineTier !== "frontier";
+  const runLitePipeline = !runSinglePass && isLiteTier;
 
-  // --- Locked Question Contract (used on 8m full panel; deterministic archetype directive on fast free tier) ---
+  // --- Locked Question Contract (V10-Frontier on ALL tariffs; deterministic archetype directive on V10-Lite) ---
   const fastAuxFamily: OrthogonalFamily = primaryGroqHealthy
     ? "openai_20b"
     : nvidiaHealthy && !isExtremeSurge
       ? "nvidia_lightning_30b"
       : "openai_20b";
   const questionContract =
-    isEightMarker && !runBudgetFastPath
+    !runSinglePass && !runLitePipeline
       ? await getOrCreateQuestionContract({
           question,
           maxMark,
@@ -344,14 +354,13 @@ export async function gradeEssay(
       : null;
   const contractBlock = questionContract
     ? formatQuestionContractBlock(questionContract)
-    : runBudgetFastPath
-      ? getArchetypeDirective(classifyQuestionArchetype(question, split), maxMark)
-      : "";
+    : getArchetypeDirective(classifyQuestionArchetype(question, split), maxMark);
 
   const structureNote = formatStructureNote(getStructureGuidance(maxMark, split));
   const qualityAnalysis = analyzeEssayQuality(essayText, maxMark, split);
   const qualityDirective = buildQualityPromptDirective(qualityAnalysis, maxMark);
   const neuroSymbolicDossier = runNeuroSymbolicAudit(essayText, question);
+  const neuroSymbolicDirective = formatNeuroSymbolicDirective(neuroSymbolicDossier);
 
   const promptValues = {
     syllabus_code: "9708",
@@ -372,6 +381,13 @@ export async function gradeEssay(
     : loadPrompt(EXAMINER_PROMPT, promptValues);
   if (leanKbContext) baseSystemPrompt = `${baseSystemPrompt}\n\n${leanKbContext}`;
   if (leanAnchorBlock) baseSystemPrompt = `${baseSystemPrompt}\n\n${leanAnchorBlock}`;
+  if (
+    neuroSymbolicDirective &&
+    (neuroSymbolicDossier.violations.length > 0 ||
+      (neuroSymbolicDossier.diagramPresent && !neuroSymbolicDossier.diagramLabelsIntegrated))
+  ) {
+    baseSystemPrompt = `${baseSystemPrompt}\n\n${neuroSymbolicDirective}`;
+  }
 
   if (maxMark <= 12) {
     const touchesScarcity = /\bscarcit(y|ies)|basic economic problem|unlimited wants|finite resources\b/i.test(
@@ -511,6 +527,9 @@ export async function gradeEssay(
   let blankSlateResult: BlankSlateReconstruction | null = null;
   let judgeMark: number | null = null;
   let judgeModel: string | null = null;
+  let g3Mark: number | null = null;
+  let markShiftedFromDraft = false;
+  let prosecutorErrorQuotes: string[] = [];
 
   let pass1Mark = 0;
   let pass1Model = "nvidia/nemotron-3.5-super-vl-120b-a12b";
@@ -543,12 +562,14 @@ export async function gradeEssay(
     latencyMs = res.latencyMs;
     activeModel = res.model || MODEL_EXAMINER;
     keyRotated = Boolean(res.keyRotated);
-  } else if (runBudgetFastPath) {
-    // --- V9-FAST FREE-USER PIPELINE (All Tariffs: 8m / 12m / 20m) ----------
-    // Parallel orthogonal panel: NVIDIA Super-VL 120B + Qwen 3.8 27B (+ Decomposed AO
-    // & Comparative Anchor Placement in parallel, with OpenRouter failover) + Bayesian-Ordinal
-    // V9 calibration. Zero 550B bottleneck, zero Stage 3 prose refiner.
-    const fastPass1Family: OrthogonalFamily =
+  } else if (runLitePipeline) {
+    // --- V10-LITE FREE-USER PIPELINE (All Tariffs: 8m / 12m / 20m) -----------
+    // High-accuracy lean orthogonal panel:
+    //   Stage 1 (parallel): Prosecutor (NVIDIA Super-VL 120B) + Defence (OpenAI-120B) +
+    //   Decomposed AO Audit + Anti-Fluency Gap Audit + Comparative Anchor Placement / Dynamic Rubric.
+    //   Stage 2: Truly orthogonal Tie-Breaker Judge (NEVER same family as Prosecutor) +
+    //   V10 Bayesian-Ordinal Calibration applied consistently across ALL tariffs (8m/12m/20m).
+    const litePass1Family: OrthogonalFamily =
       nvidiaHealthy && !isExtremeSurge
         ? "nvidia_super_vl_120b"
         : primaryGroqHealthy
@@ -556,13 +577,16 @@ export async function gradeEssay(
           : openRouterHealthy
             ? "openrouter_qwen"
             : "nvidia_lightning_30b";
-    const fastPass2Family: OrthogonalFamily = qwenGroqHealthy
-      ? "qwen_27b"
-      : nvidiaHealthy && !isExtremeSurge
-        ? "nvidia_lightning_30b"
-        : openRouterHealthy
-          ? "openrouter_qwen"
-          : "openai_120b";
+    const litePass2Family: OrthogonalFamily =
+      litePass1Family !== "openai_120b" && primaryGroqHealthy
+        ? "openai_120b"
+        : qwenGroqHealthy
+          ? "qwen_27b"
+          : nvidiaHealthy && !isExtremeSurge && litePass1Family !== "nvidia_super_vl_120b"
+            ? "nvidia_super_vl_120b"
+            : openRouterHealthy
+              ? "openrouter_qwen"
+              : "nvidia_lightning_30b";
 
     const stratifiedAnchors = selectStratifiedAnchors(leakFreeAnchors, essayText, maxMark, question);
     const compSpan =
@@ -572,17 +596,33 @@ export async function gradeEssay(
     const hasStratifiedHumanAnchors =
       stratifiedAnchors.length >= 2 && compSpan >= Math.max(3, Math.round(maxMark * 0.35));
 
-    const [prosRes, defRes, decompRes, compRes] = await Promise.all([
-      executeGrader(prosecutorSystemPrompt, "v9_fast_audit", TEMPERATURE_PASS1, fastPass1Family, essayKeyOffset),
-      executeGrader(defenceSystemPrompt, "v9_fast_holistic", 0.15, fastPass2Family, essayKeyOffset + 1),
+    const [prosRes, defRes, decompRes, antiFluencyRes, compRes, rubricRes] = await Promise.all([
+      executeGrader(prosecutorSystemPrompt, "v10_lite_prosecutor", TEMPERATURE_PASS1, litePass1Family, essayKeyOffset),
+      executeGrader(
+        defenceSystemPrompt,
+        "v10_lite_defence",
+        0.14,
+        litePass2Family,
+        essayKeyOffset + 1,
+        litePass2Family === "openai_120b" ? "low" : undefined,
+      ),
       runDecomposedAoAudit({
         question,
         essayText,
         maxMark,
         split,
         userId: options.userId,
-        ao12Family: primaryGroqHealthy ? "openai_120b" : fastPass1Family,
+        ao12Family: primaryGroqHealthy ? "openai_120b" : litePass1Family,
         keyOffset: essayKeyOffset + 1,
+      }).catch(() => null),
+      runAntiFluencyAndGapAudit({
+        question,
+        essayText,
+        maxMark,
+        split,
+        family: fastAuxFamily,
+        keyOffset: essayKeyOffset + 2,
+        userId: options.userId,
       }).catch(() => null),
       hasStratifiedHumanAnchors
         ? runComparativeJudgement({
@@ -592,16 +632,27 @@ export async function gradeEssay(
             split,
             anchors: leakFreeAnchors,
             userId: options.userId,
-            family: fastPass1Family,
+            family: litePass1Family,
             keyOffset: essayKeyOffset + 2,
+          }).catch(() => null)
+        : Promise.resolve(null),
+      !hasStratifiedHumanAnchors
+        ? runDynamicRubricAudit({
+            question,
+            essayText,
+            maxMark,
+            split,
+            userId: options.userId,
           }).catch(() => null)
         : Promise.resolve(null),
     ]);
 
     decomposedAuditResult = decompRes;
+    antiFluencyResult = antiFluencyRes;
     comparativeJudgement = compRes;
+    rubricAuditResult = rubricRes;
 
-    const parseFastPanel = (res: Awaited<ReturnType<typeof executeGrader>> | null): Grading | null => {
+    const parseLitePanel = (res: Awaited<ReturnType<typeof executeGrader>> | null): Grading | null => {
       if (!res?.text) return null;
       const raw = extractFirstJsonObject(res.text) as Record<string, unknown> | null;
       if (!raw || typeof raw !== "object" || !("ao_breakdown" in raw)) return null;
@@ -611,13 +662,26 @@ export async function gradeEssay(
       return g;
     };
 
-    const prosParsed = parseFastPanel(prosRes);
-    const defParsed = parseFastPanel(defRes);
+    let prosParsed = parseLitePanel(prosRes);
+    let defParsed = parseLitePanel(defRes);
+    if (!prosParsed && !defParsed) {
+      const emergencyRes = await executeGrader(
+        baseSystemPrompt,
+        "v10_lite_emergency_fallback",
+        0.0,
+        fastAuxFamily,
+        essayKeyOffset + 2,
+      ).catch(() => null);
+      prosParsed = parseLitePanel(emergencyRes);
+      defParsed = prosParsed;
+    }
+
     const prosecutorGrading = prosParsed ?? defParsed;
     const defenceGrading = defParsed ?? prosParsed;
     if (!prosecutorGrading || !defenceGrading) {
-      throw new Error("V9-Fast panel failed to produce valid grading JSON.");
+      throw new Error("V10-Lite panel failed to produce valid grading JSON.");
     }
+    prosecutorErrorQuotes = prosecutorGrading.mechanism_validation?.error_evidence_quotes ?? [];
 
     if (prosecutorGrading.off_syllabus || defenceGrading.off_syllabus) {
       const rejected = prosecutorGrading.off_syllabus ? prosecutorGrading : defenceGrading;
@@ -640,22 +704,31 @@ export async function gradeEssay(
     const trialDelta = Math.abs(prosecutorGrading.total_mark - defenceGrading.total_mark);
     const trialMid = Math.round((prosecutorGrading.total_mark + defenceGrading.total_mark) / 2);
     const compDisagrees =
-      comparativeJudgement !== null && Math.abs(comparativeJudgement.estimatedMark - trialMid) >= 3;
-    const needsFastTieBreaker =
-      trialDelta >= 3 ||
-      (compDisagrees && maxMark >= 20) ||
-      (neuroSymbolicDossier.violations.length > 0 && trialDelta >= 2);
+      comparativeJudgement !== null && Math.abs(comparativeJudgement.estimatedMark - trialMid) >= 2;
+    const antiFluencyDisagrees =
+      antiFluencyResult !== null &&
+      !antiFluencyResult.topBandJustified &&
+      trialMid >= Math.round(maxMark * 0.72);
+    const needsLiteTieBreaker =
+      trialDelta >= 2 ||
+      maxMark >= 20 ||
+      compDisagrees ||
+      antiFluencyDisagrees ||
+      neuroSymbolicDossier.violations.length > 0;
 
     let calibratedJudgeGrading: Grading | null = null;
-    if (needsFastTieBreaker) {
-      const fastJudgeFamily: OrthogonalFamily =
-        nvidiaHealthy && !isExtremeSurge
-          ? "nvidia_super_vl_120b"
-          : primaryGroqHealthy
+    if (needsLiteTieBreaker) {
+      // Truly orthogonal V10-Lite tie-breaker (no 550B Max models; NEVER reuse litePass1Family)
+      const liteJudgeFamily: OrthogonalFamily =
+        qwenGroqHealthy && litePass2Family !== "qwen_27b"
+          ? "qwen_27b"
+          : litePass1Family !== "openai_120b" && primaryGroqHealthy
             ? "openai_120b"
-            : qwenGroqHealthy
-              ? "qwen_27b"
-              : "openrouter_qwen";
+            : nvidiaHealthy && !isExtremeSurge && litePass1Family !== "nvidia_super_vl_120b"
+              ? "nvidia_super_vl_120b"
+              : openRouterHealthy
+                ? "openrouter_qwen"
+                : "openai_120b";
       try {
         const judgeRes = await runPrincipalJudge({
           question,
@@ -666,10 +739,13 @@ export async function gradeEssay(
           defenceGrading,
           blankSlate: null,
           decomposed: decomposedAuditResult,
+          rubric: rubricAuditResult,
+          antiFluency: antiFluencyResult,
           comparative: comparativeJudgement,
+          questionContractBlock: contractBlock,
           markSchemeContext: compactMarkSchemeContext,
           neuroSymbolicSummary: formatNeuroSymbolicDirective(neuroSymbolicDossier),
-          family: fastJudgeFamily,
+          family: liteJudgeFamily,
           keyOffset: essayKeyOffset + 2,
           userId: options.userId,
         });
@@ -693,14 +769,14 @@ export async function gradeEssay(
           activeModel = `${activeModel} + ${judgeModel}`;
         }
       } catch (err) {
-        console.warn("[grade.server] V9-Fast tie-breaker skipped, using dual synthesis:", err);
+        console.warn("[grade.server] V10-Lite tie-breaker skipped, using dual synthesis:", err);
       }
     }
 
     const fatalViolations = neuroSymbolicDossier.violations.filter((v) => v.severity === "fatal").length;
     const moderateViolations = neuroSymbolicDossier.violations.filter((v) => v.severity === "moderate").length;
 
-    const v9Cal = computeV9CalibratedMark({
+    const v10Cal = computeV10CalibratedMark({
       prosecutorMark: prosecutorGrading.total_mark,
       defenceMark: defenceGrading.total_mark,
       prosecutorAo: {
@@ -715,11 +791,11 @@ export async function gradeEssay(
       },
       extraPanelSignals: [],
       decomposed: decomposedAuditResult,
-      rubric: null,
+      rubric: rubricAuditResult,
       comparativeMark: comparativeJudgement?.estimatedMark ?? null,
       blankSlate: null,
       creditLedger: null,
-      antiFluency: null,
+      antiFluency: antiFluencyResult,
       judgeMark,
       judgeAo: calibratedJudgeGrading
         ? {
@@ -734,11 +810,11 @@ export async function gradeEssay(
       moderateViolations,
     });
 
-    interFamilySpread = v9Cal.interFamilySpread;
-    conformalInterval = v9Cal.conformalInterval;
-    winningLevel = v9Cal.winningLevel;
-    needsHumanReview = v9Cal.needsHumanReview;
-    reviewReason = v9Cal.reviewReason;
+    interFamilySpread = v10Cal.interFamilySpread;
+    conformalInterval = v10Cal.conformalInterval;
+    winningLevel = v10Cal.winningLevel;
+    needsHumanReview = v10Cal.needsHumanReview;
+    reviewReason = v10Cal.reviewReason;
 
     const baseDraft =
       calibratedJudgeGrading ??
@@ -752,20 +828,15 @@ export async function gradeEssay(
         question,
       );
 
-    // On 20-mark essays, V9-Fast omits the full V9-Max Rubric/BlankSlate channels, so
-    // computeV9CalibratedMark's decomposed channel can pull Top/Upper-Mid scripts down by ~1.5 marks.
-    // Using the Judge/Dual synthesis directly on 20m preserves 8m/12m gains while keeping 20m unbiased.
-    finalGrading =
-      maxMark >= 20
-        ? baseDraft
-        : alignGradingToTargetMark(
-            baseDraft,
-            v9Cal.totalMark,
-            maxMark,
-            split,
-            v9Cal.protectedAo3Min,
-            v9Cal.aoTargets,
-          );
+    finalGrading = alignGradingToTargetMark(
+      baseDraft,
+      v10Cal.totalMark,
+      maxMark,
+      split,
+      v10Cal.protectedAo3Min,
+      v10Cal.aoTargets,
+    );
+    markShiftedFromDraft = finalGrading.total_mark !== baseDraft.total_mark;
     finalGrading.confidence = computeObjectiveConfidence(
       prosecutorGrading,
       defenceGrading,
@@ -773,11 +844,19 @@ export async function gradeEssay(
     );
     finalGrading = applyNeuroSymbolicGuardrail(finalGrading, neuroSymbolicDossier, maxMark, split);
   } else {
-    // --- STAGE 1: TARIFF-OPTIMIZED PANEL ---
-    // 8m: V9-Max (Prosecutor 120B VL + Defence OpenAI-120B + G3 Lightning + CreditLedger + AntiFluency) -> 91.7%
-    // 12m/20m: V9-Trial (Prosecutor OpenAI-120B + Defence Super-VL + Decomposed + Rubric + Comparative) -> 92.5% on 20m
+    // --- V10-FRONTIER MAXED-OUT PIPELINE (ALL TARIFFS: 8m / 12m / 20m) -------
+    // Stage 1 (parallel 9-channel heterogeneous panel across EVERY tariff):
+    //   1. Prosecutor (strict error-hunter with verbatim quotes)
+    //   2. Defence (positive Cambridge credit-finder, orthogonal family)
+    //   3. Independent G3 holistic marker (3rd model family)
+    //   4. Decomposed AO Audit (isolated AO1/2 vs AO3 anti-halo)
+    //   5. Dynamic Rubric Coverage Audit (2-4 required components + chain quality)
+    //   6. Full-Length Comparative Judgement (or Question-Twins Placement)
+    //   7. Paragraph-by-Paragraph Credit Ledger (additive AO1/AO2/AO3)
+    //   8. Anti-Fluency & Core Barrier Audit (fluff vs genuine causal mechanics)
+    //   9. Blank-Slate Causal Chain Reconstruction & Triple Sign-Flip Audit
     const prosecutorFamily: OrthogonalFamily = isEightMarker
-      ? nvidiaHealthy
+      ? nvidiaHealthy && !isExtremeSurge
         ? "nvidia_super_vl_120b"
         : "openai_120b"
       : primaryGroqHealthy
@@ -787,11 +866,25 @@ export async function gradeEssay(
       ? primaryGroqHealthy
         ? "openai_120b"
         : "nvidia_lightning_30b"
-      : nvidiaHealthy
+      : nvidiaHealthy && !isExtremeSurge
         ? "nvidia_super_vl_120b"
-        : "qwen_27b";
-    const g3Family: OrthogonalFamily = nvidiaHealthy && !isExtremeSurge ? "nvidia_lightning_30b" : "qwen_27b";
-    const rulerFamily: OrthogonalFamily = nvidiaHealthy && !isExtremeSurge ? "nvidia_ultra_550b" : "openai_120b";
+        : qwenGroqHealthy
+          ? "qwen_27b"
+          : "openrouter_qwen";
+    const g3Family: OrthogonalFamily =
+      nvidiaHealthy && !isExtremeSurge
+        ? "nvidia_lightning_30b"
+        : qwenGroqHealthy
+          ? "qwen_27b"
+          : openRouterHealthy
+            ? "openrouter_qwen"
+            : "openai_20b";
+    const rulerFamily: OrthogonalFamily =
+      nvidiaHealthy && !isExtremeSurge
+        ? "nvidia_ultra_550b"
+        : primaryGroqHealthy
+          ? "openai_120b"
+          : "nvidia_super_vl_120b";
 
     const stratifiedAnchors = selectStratifiedAnchors(leakFreeAnchors, essayText, maxMark, question);
     const compSpan =
@@ -812,18 +905,16 @@ export async function gradeEssay(
       antiFluencyRes,
       blankSlateRes,
     ] = await Promise.all([
-      executeGrader(prosecutorSystemPrompt, "v9_prosecutor", TEMPERATURE_PASS1, prosecutorFamily, essayKeyOffset),
+      executeGrader(prosecutorSystemPrompt, "v10_frontier_prosecutor", TEMPERATURE_PASS1, prosecutorFamily, essayKeyOffset),
       executeGrader(
         defenceSystemPrompt,
-        "v9_defence",
+        "v10_frontier_defence",
         0.12,
         defenceFamily,
         essayKeyOffset + 1,
         defenceFamily === "openai_120b" ? "low" : undefined,
       ),
-      isEightMarker
-        ? executeGrader(baseSystemPrompt, "v9_max_g3_30b_t25", 0.25, g3Family, essayKeyOffset + 2).catch(() => null)
-        : Promise.resolve(null),
+      executeGrader(baseSystemPrompt, "v10_frontier_g3", 0.22, g3Family, essayKeyOffset + 2).catch(() => null),
       runDecomposedAoAudit({
         question,
         essayText,
@@ -832,16 +923,14 @@ export async function gradeEssay(
         userId: options.userId,
         ao12Family: isEightMarker ? defenceFamily : prosecutorFamily,
         keyOffset: essayKeyOffset + 1,
-      }),
-      !isEightMarker
-        ? runDynamicRubricAudit({
-            question,
-            essayText,
-            maxMark,
-            split,
-            userId: options.userId,
-          })
-        : Promise.resolve(null),
+      }).catch(() => null),
+      runDynamicRubricAudit({
+        question,
+        essayText,
+        maxMark,
+        split,
+        userId: options.userId,
+      }).catch(() => null),
       hasStratifiedHumanAnchors
         ? runComparativeJudgement({
             question,
@@ -852,7 +941,7 @@ export async function gradeEssay(
             userId: options.userId,
             family: rulerFamily,
             keyOffset: essayKeyOffset + 2,
-          })
+          }).catch(() => null)
         : runQuestionTwinsPlacement({
             question,
             essayText,
@@ -863,29 +952,25 @@ export async function gradeEssay(
             judgeFamily: rulerFamily,
             keyOffset: essayKeyOffset + 1,
             userId: options.userId,
-          }),
-      isEightMarker
-        ? runParagraphCreditLedger({
-            question,
-            essayText,
-            maxMark,
-            split,
-            family: fastAuxFamily,
-            keyOffset: essayKeyOffset,
-            userId: options.userId,
-          })
-        : Promise.resolve(null),
-      isEightMarker
-        ? runAntiFluencyAndGapAudit({
-            question,
-            essayText,
-            maxMark,
-            split,
-            family: fastAuxFamily,
-            keyOffset: essayKeyOffset + 1,
-            userId: options.userId,
-          })
-        : Promise.resolve(null),
+          }).catch(() => null),
+      runParagraphCreditLedger({
+        question,
+        essayText,
+        maxMark,
+        split,
+        family: fastAuxFamily,
+        keyOffset: essayKeyOffset,
+        userId: options.userId,
+      }).catch(() => null),
+      runAntiFluencyAndGapAudit({
+        question,
+        essayText,
+        maxMark,
+        split,
+        family: fastAuxFamily,
+        keyOffset: essayKeyOffset + 1,
+        userId: options.userId,
+      }).catch(() => null),
       runBlankSlateReconstruction({
         essayText,
         maxMark,
@@ -893,7 +978,7 @@ export async function gradeEssay(
         family: g3Family,
         keyOffset: essayKeyOffset + 2,
         userId: options.userId,
-      }),
+      }).catch(() => null),
     ]);
 
     comparativeJudgement = compOrTwinsRes;
@@ -927,12 +1012,13 @@ export async function gradeEssay(
     let prosParsed = parsePanel(prosRes);
     let defParsed = parsePanel(defRes);
     const g3Parsed = parsePanel(g3Res);
+    g3Mark = g3Parsed?.total_mark ?? null;
 
-    // Emergency JSON salvage: if both primary passes returned malformed/truncated JSON, retry once on fast backup
+    // Emergency JSON salvage: if all primary passes returned malformed/truncated JSON, retry once on fast backup
     if (!prosParsed && !defParsed && !g3Parsed) {
       const emergencyRes = await executeGrader(
         baseSystemPrompt,
-        "v9_emergency_fallback",
+        "v10_frontier_emergency_fallback",
         0.0,
         fastAuxFamily,
         essayKeyOffset + 2,
@@ -944,8 +1030,9 @@ export async function gradeEssay(
     const prosecutorGrading = prosParsed ?? defParsed ?? g3Parsed;
     const defenceGrading = defParsed ?? prosParsed ?? g3Parsed;
     if (!prosecutorGrading || !defenceGrading) {
-      throw new Error("V9 panel failed to produce valid grading JSON.");
+      throw new Error("V10-Frontier panel failed to produce valid grading JSON.");
     }
+    prosecutorErrorQuotes = prosecutorGrading.mechanism_validation?.error_evidence_quotes ?? [];
 
     if (prosecutorGrading.off_syllabus || defenceGrading.off_syllabus) {
       const rejected = prosecutorGrading.off_syllabus ? prosecutorGrading : defenceGrading;
@@ -966,44 +1053,33 @@ export async function gradeEssay(
     activeModel = Array.from(new Set([pass1Model, pass2Model, g3Res?.model].filter(Boolean))).join(" + ");
     keyRotated = Boolean(prosRes?.keyRotated || defRes?.keyRotated || g3Res?.keyRotated);
 
-    // --- STAGE 2: 550B PRINCIPAL JUDGE + BAYESIAN-ORDINAL POSTERIOR FUSION ----
-    const trialDelta = Math.abs(prosecutorGrading.total_mark - defenceGrading.total_mark);
-    const trialMid = Math.round((prosecutorGrading.total_mark + defenceGrading.total_mark) / 2);
-    const compDisagrees =
-      comparativeJudgement !== null && Math.abs(comparativeJudgement.estimatedMark - trialMid) >= 2;
-    const hasBoundaryFlag =
-      neuroSymbolicDossier.violations.length > 0 ||
-      Boolean(decomposedAuditResult && decomposedAuditResult.wrongDirectionParagraphs >= 1) ||
-      Boolean(antiFluencyResult && !antiFluencyResult.topBandJustified && trialMid >= Math.round(maxMark * 0.7)) ||
-      Boolean(blankSlateResult && blankSlateResult.groundingRate < 0.65);
-
-    const shouldInvokeJudge =
-      maxMark >= 20 ||
-      hasBoundaryFlag ||
-      compDisagrees ||
-      (nvidiaLoad.loadLevel === "normal" ? trialDelta >= 2 : trialDelta >= 3);
-
+    // --- STAGE 2: 550B PRINCIPAL JUDGE + V10 BAYESIAN-ORDINAL POSTERIOR FUSION ----
+    // On V10-Frontier, always invoke the 550B Principal Judge with ALL 9 Stage 1 channels
+    // so both the verdict and verbatim-quote diagnostic report are synthesized at maximum quality.
     const judgeFamily: OrthogonalFamily =
       nvidiaHealthy && !isExtremeSurge ? "nvidia_ultra_550b" : "openai_120b";
 
-    const judgeRes = shouldInvokeJudge
-      ? await runPrincipalJudge({
-          question,
-          essayText,
-          maxMark,
-          split,
-          prosecutorGrading,
-          defenceGrading,
-          blankSlate: blankSlateResult,
-          decomposed: decomposedAuditResult,
-          comparative: comparativeJudgement,
-          markSchemeContext: compactMarkSchemeContext,
-          neuroSymbolicSummary: formatNeuroSymbolicDirective(neuroSymbolicDossier),
-          family: judgeFamily,
-          keyOffset: essayKeyOffset + 1,
-          userId: options.userId,
-        })
-      : null;
+    const judgeRes = await runPrincipalJudge({
+      question,
+      essayText,
+      maxMark,
+      split,
+      prosecutorGrading,
+      defenceGrading,
+      thirdPanelGrading: g3Parsed,
+      blankSlate: blankSlateResult,
+      decomposed: decomposedAuditResult,
+      rubric: rubricAuditResult,
+      creditLedger: creditLedgerResult,
+      antiFluency: antiFluencyResult,
+      comparative: comparativeJudgement,
+      questionContractBlock: contractBlock,
+      markSchemeContext: compactMarkSchemeContext,
+      neuroSymbolicSummary: formatNeuroSymbolicDirective(neuroSymbolicDossier),
+      family: judgeFamily,
+      keyOffset: essayKeyOffset + 1,
+      userId: options.userId,
+    });
 
     let calibratedJudgeGrading: Grading | null = null;
     if (judgeRes) {
@@ -1027,9 +1103,9 @@ export async function gradeEssay(
     }
 
     const extraPanelSignals: PanelChannelSignal[] = [];
-    if (g3Parsed && maxMark <= 8) {
+    if (g3Parsed) {
       extraPanelSignals.push({
-        name: "g3_lightning_t25",
+        name: "g3_orthogonal_holistic",
         mark: g3Parsed.total_mark,
         weight: 0.9,
         ao: {
@@ -1043,7 +1119,7 @@ export async function gradeEssay(
     const fatalViolations = neuroSymbolicDossier.violations.filter((v) => v.severity === "fatal").length;
     const moderateViolations = neuroSymbolicDossier.violations.filter((v) => v.severity === "moderate").length;
 
-    const v9Cal = computeV9CalibratedMark({
+    const v10Cal = computeV10CalibratedMark({
       prosecutorMark: prosecutorGrading.total_mark,
       defenceMark: defenceGrading.total_mark,
       prosecutorAo: {
@@ -1077,11 +1153,11 @@ export async function gradeEssay(
       moderateViolations,
     });
 
-    interFamilySpread = v9Cal.interFamilySpread;
-    conformalInterval = v9Cal.conformalInterval;
-    winningLevel = v9Cal.winningLevel;
-    needsHumanReview = v9Cal.needsHumanReview;
-    reviewReason = v9Cal.reviewReason;
+    interFamilySpread = v10Cal.interFamilySpread;
+    conformalInterval = v10Cal.conformalInterval;
+    winningLevel = v10Cal.winningLevel;
+    needsHumanReview = v10Cal.needsHumanReview;
+    reviewReason = v10Cal.reviewReason;
 
     const baseDraft =
       calibratedJudgeGrading ??
@@ -1095,20 +1171,16 @@ export async function gradeEssay(
         question,
       );
 
-    // On 20-mark essays, V9-Fast omits the full V9-Max Rubric/BlankSlate channels, so
-    // computeV9CalibratedMark's decomposed channel can pull Top/Upper-Mid scripts down by ~1.5 marks.
-    // Using the Judge/Dual synthesis directly on 20m preserves 8m/12m gains while keeping 20m unbiased.
-    finalGrading =
-      maxMark >= 20
-        ? baseDraft
-        : alignGradingToTargetMark(
-            baseDraft,
-            v9Cal.totalMark,
-            maxMark,
-            split,
-            v9Cal.protectedAo3Min,
-            v9Cal.aoTargets,
-          );
+    // Apply V10 Bayesian-Ordinal calibrated mark across ALL tariffs (8m, 12m, AND 20m!)
+    finalGrading = alignGradingToTargetMark(
+      baseDraft,
+      v10Cal.totalMark,
+      maxMark,
+      split,
+      v10Cal.protectedAo3Min,
+      v10Cal.aoTargets,
+    );
+    markShiftedFromDraft = finalGrading.total_mark !== baseDraft.total_mark;
     finalGrading.confidence = computeObjectiveConfidence(
       prosecutorGrading,
       defenceGrading,
@@ -1117,22 +1189,55 @@ export async function gradeEssay(
     finalGrading = applyNeuroSymbolicGuardrail(finalGrading, neuroSymbolicDossier, maxMark, split);
   }
 
-  // --- STAGE 3: CONDITIONAL PROSE REFINER (MARK LOCKED) ----------------------
-  const alreadyClean =
-    (runBudgetFastPath &&
-      finalGrading.examiner_summary.length >= 30 &&
-      finalGrading.strengths.length >= 1 &&
-      finalGrading.weaknesses.length >= 1 &&
-      neuroSymbolicDossier.violations.length === 0) ||
-    (!runSinglePass &&
-      finalGrading.examiner_summary.length >= 45 &&
-      finalGrading.strengths.length >= 2 &&
-      finalGrading.weaknesses.length >= 1 &&
-      finalGrading.actionable_feedback.length >= 2 &&
-      neuroSymbolicDossier.violations.length === 0);
+  // --- STAGE 3: MARK-LOCKED DIAGNOSTIC COHERENCE REFINER ---------------------
+  const diagnosticLines: string[] = [];
+  if (prosecutorErrorQuotes.length > 0) {
+    diagnosticLines.push(
+      `Prosecutor verbatim error quotes: ${prosecutorErrorQuotes
+        .slice(0, 3)
+        .map((q) => `"${q}"`)
+        .join("; ")}`,
+    );
+  }
+  if (antiFluencyResult) {
+    diagnosticLines.push(
+      `Anti-fluency audit: ${antiFluencyResult.strippedMark}/${maxMark} (topBandJustified=${antiFluencyResult.topBandJustified}; missingCoreBarrier=${antiFluencyResult.missingCoreBarrier || "none"})`,
+    );
+  }
+  if (rubricAuditResult) {
+    diagnosticLines.push(
+      `Rubric audit: ${rubricAuditResult.coveredComponentsCount}/${rubricAuditResult.requiredComponentsCount} covered, ${rubricAuditResult.developedComponentsCount} developed, chains=${rubricAuditResult.chainQuality}, AO3=${rubricAuditResult.ao3Verdict} (${rubricAuditResult.rationale})`,
+    );
+  }
+  if (creditLedgerResult && creditLedgerResult.offFocusParagraphs > 0) {
+    diagnosticLines.push(
+      `Credit ledger flagged ${creditLedgerResult.offFocusParagraphs} off-focus/inverted paragraph(s).`,
+    );
+  }
+  const diagnosticContext = diagnosticLines.join("\n");
+
+  const feedbackLooksRich =
+    finalGrading.examiner_summary.length >= 60 &&
+    finalGrading.strengths.length >= 2 &&
+    finalGrading.weaknesses.length >= 1 &&
+    finalGrading.actionable_feedback.length >= 2;
+  const hasDiagnosticAlert =
+    markShiftedFromDraft ||
+    neuroSymbolicDossier.violations.length > 0 ||
+    prosecutorErrorQuotes.length > 0 ||
+    Boolean(
+      antiFluencyResult &&
+        !antiFluencyResult.topBandJustified &&
+        antiFluencyResult.missingCoreBarrier &&
+        antiFluencyResult.missingCoreBarrier !== "none",
+    );
+
+  const shouldRunRefiner =
+    !runSinglePass &&
+    (hasDiagnosticAlert || !feedbackLooksRich || (!runLitePipeline && maxMark >= 12));
 
   const preRefineLockedMark = finalGrading.total_mark;
-  if (!alreadyClean) {
+  if (shouldRunRefiner) {
     try {
       finalGrading = await refineExaminerReport({
         question,
@@ -1144,6 +1249,7 @@ export async function gradeEssay(
         markSchemeContext: compactMarkSchemeContext,
         neuroSymbolicSummary: formatNeuroSymbolicDirective(neuroSymbolicDossier),
         comparativeJudgement,
+        diagnosticContext: diagnosticContext || undefined,
         lockTotalMark: preRefineLockedMark,
       });
     } catch (refineErr) {
@@ -1176,12 +1282,16 @@ export async function gradeEssay(
     comparativeMark: comparativeJudgement?.estimatedMark ?? null,
     interFamilySpread,
     conformalInterval,
-    pipelineVersion: runBudgetFastPath ? "V9-Fast" : "V9-Max",
+    pipelineVersion: runLitePipeline ? "V10-Lite" : "V10-Frontier",
+    pipelineTier: runLitePipeline ? "lite" : "frontier",
     prosecutorMark: pass1Mark,
     defenceMark: pass2Mark,
     judgeMark,
+    g3Mark,
     decomposedMark: decomposedAuditResult?.decomposedTotal ?? null,
-    rubricMark: creditLedgerResult?.ledgerTotal ?? null,
+    rubricMark: rubricAuditResult?.rubricEstimatedMark ?? null,
+    creditLedgerMark: creditLedgerResult?.ledgerTotal ?? null,
+    antiFluencyMark: antiFluencyResult?.strippedMark ?? null,
     blankSlateChains: blankSlateResult?.completeChainsCount ?? null,
     winningLevel,
     needsHumanReview,

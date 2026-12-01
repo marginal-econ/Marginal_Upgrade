@@ -79,7 +79,7 @@ export function verifyQuoteInEssay(quote: string, essayText: string): boolean {
   for (const w of qContent) {
     if (eSet.has(w)) hits++;
   }
-  return hits / qContent.length >= 0.78;
+  return hits / qContent.length >= 0.68;
 }
 
 type TripleLawRule = {
@@ -255,11 +255,11 @@ Return ONLY valid JSON:
       family,
       temperature: 0.0,
       json: true,
-      maxCompletionTokens: 1300,
-      timeoutMs: 12000,
+      maxCompletionTokens: 1500,
+      timeoutMs: 18000,
       keyOffset,
       userId,
-      feature: "v9_blank_slate_reconstruction",
+      feature: "v10_blank_slate_reconstruction",
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: `STUDENT ESSAY TEXT ONLY:\n"""\n${trimmedEssay}\n"""` },
@@ -276,10 +276,11 @@ Return ONLY valid JSON:
       const quote = String(c?.verbatim_quote || "").trim();
       const grounded = verifyQuoteInEssay(quote, essayText);
       const mech = String(c?.mechanism || "").trim();
-      const isSkipped = !mech || /^skipped$/i.test(mech) || mech.length < 16;
-      const hasCausalLink = /\b(because|therefore|leads?\s+to|results?\s+in|causes?|shifts?|reduces?|increases?|raises?|lowers?|decreases?|via|through|->)\b/i.test(
-        mech,
-      );
+      const isSkipped = !mech || /^skipped$/i.test(mech) || mech.length < 10;
+      const hasCausalLink =
+        /\b(because|therefore|leads?\s+to|results?\s+in|causes?|shifts?|reduces?|increases?|raises?|lowers?|decreases?|falls?|rises?|drops?|expands?|contracts?|higher|lower|cost|price|output|demand|supply|welfare|surplus|efficiency|incentive|profit|revenue|via|through|->)\b/i.test(
+          mech,
+        );
       return {
         cause: String(c?.cause || "").trim(),
         mechanism: mech || "skipped",

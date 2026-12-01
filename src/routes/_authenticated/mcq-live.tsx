@@ -2433,6 +2433,7 @@ function fillMissingQuestionPages(
                 ) : (
                   <PastPaperSelector
                     papers={papersQuery.data!.papers}
+                    attemptedHistory={paperHistory.data?.papers ?? []}
                     busy={!!busyLabel}
                     busyPaperId={selectedPaperId}
                     onStart={(paper) => beginPractice(paper, undefined, practiceMode)}
@@ -2463,6 +2464,7 @@ function fillMissingQuestionPages(
           {libraryTab === "topical" ? (
             <TopicalPaperShowcase
               topicalPapers={TOPICAL_MCQ_PAPERS}
+              attemptedHistory={paperHistory.data?.papers ?? []}
               busy={!!busyLabel}
               busyPaperId={selectedPaperId}
               onStart={(topical) =>
@@ -4156,8 +4158,27 @@ function PracticeModePicker({
   );
 }
 
+const HIDE_ATTEMPTED_STORAGE_KEY = "marginal.mcq.hideAttempted";
+
+function readHideAttemptedPreference(): boolean {
+  try {
+    return window.localStorage.getItem(HIDE_ATTEMPTED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeHideAttemptedPreference(enabled: boolean): void {
+  try {
+    window.localStorage.setItem(HIDE_ATTEMPTED_STORAGE_KEY, enabled ? "1" : "0");
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 function PastPaperSelector({
   papers,
+  attemptedHistory = [],
   busy,
   busyPaperId,
   onStart,
@@ -4170,6 +4191,7 @@ function PastPaperSelector({
   onChangePracticeMode,
 }: {
   papers: McqPaperSummary[];
+  attemptedHistory?: PaperHistoryEntry[];
   busy: boolean;
   busyPaperId: string | null;
   onStart: (paper: McqPaperSummary) => void;
@@ -4181,25 +4203,64 @@ function PastPaperSelector({
   practiceMode?: PracticeMode;
   onChangePracticeMode?: (mode: PracticeMode) => void;
 }) {
+  const [hideAttempted, setHideAttempted] = useState<boolean>(readHideAttemptedPreference);
+
+  const toggleHideAttempted = (next: boolean) => {
+    setHideAttempted(next);
+    writeHideAttemptedPreference(next);
+  };
+
+  // Index completed attempts by both paperId and normalized title so legacy attempts match too
+  const attemptedByPaperId = useMemo(() => {
+    const byId = new Map<string, PaperHistoryEntry>();
+    const byTitle = new Map<string, PaperHistoryEntry>();
+    for (const entry of attemptedHistory) {
+      if (entry.paperId) byId.set(entry.paperId, entry);
+      if (entry.title) byTitle.set(entry.title.trim().toLowerCase(), entry);
+    }
+    return { byId, byTitle };
+  }, [attemptedHistory]);
+
+  const getAttemptForPaper = useCallback(
+    (paper: McqPaperSummary): PaperHistoryEntry | null => {
+      return (
+        attemptedByPaperId.byId.get(paper.id) ??
+        attemptedByPaperId.byTitle.get(paper.title.trim().toLowerCase()) ??
+        null
+      );
+    },
+    [attemptedByPaperId],
+  );
+
+  const attemptedCount = useMemo(
+    () => (papers || []).filter((p) => Boolean(getAttemptForPaper(p))).length,
+    [papers, getAttemptForPaper],
+  );
+
+  const visiblePapers = useMemo(() => {
+    if (!hideAttempted) return papers || [];
+    return (papers || []).filter((paper) => !getAttemptForPaper(paper));
+  }, [papers, hideAttempted, getAttemptForPaper]);
+
   const years = useMemo(() => {
     return uniqueSorted(
-      (papers || []).map((paper) => (paper?.examYear ? String(paper.examYear) : "Unsorted")),
+      visiblePapers.map((paper) => (paper?.examYear ? String(paper.examYear) : "Unsorted")),
       (a, b) => {
         if (a === "Unsorted") return 1;
         if (b === "Unsorted") return -1;
         return Number(b) - Number(a);
       },
     );
-  }, [papers]);
+  }, [visiblePapers]);
 
   const [selectedYear, setSelectedYear] = useState<string>("");
   const activeYear = years.includes(selectedYear) ? selectedYear : (years[0] ?? "");
 
   const yearPapers = useMemo(() => {
-    return (papers || []).filter(
+    return visiblePapers.filter(
       (paper) => (paper?.examYear ? String(paper.examYear) : "Unsorted") === activeYear,
     );
-  }, [papers, activeYear]);
+  }, [visiblePapers, activeYear]);
 
   const seriesOptions = useMemo(() => {
     return uniqueSorted(
@@ -4257,9 +4318,11 @@ function PastPaperSelector({
     return matchingPapers.find((paper) => paper?.id === selectedPaperId) ?? matchingPapers[0] ?? null;
   }, [matchingPapers, selectedPaperId]);
 
+  const selectedPaperAttempt = selectedPaper ? getAttemptForPaper(selectedPaper) : null;
+
   function chooseYear(nextYear: string) {
     setSelectedYear(nextYear);
-    const nextYearPapers = (papers || []).filter(
+    const nextYearPapers = visiblePapers.filter(
       (paper) => (paper?.examYear ? String(paper.examYear) : "Unsorted") === nextYear,
     );
     const nextSeriesOptions = uniqueSorted(
@@ -4333,11 +4396,50 @@ function PastPaperSelector({
           <span className="h-px flex-1 bg-border" />
         </div>
 
-        <div className="rounded-xl border bg-muted/25 px-4 py-3">
-          <p className="text-xs font-medium text-muted-foreground">Board and subject</p>
-          <p className="mt-1 font-semibold">Cambridge International · Economics (9708)</p>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-muted/25 px-4 py-3">
+          <div>
+            <p className="text-xs font-medium text-muted-foreground">Board and subject</p>
+            <p className="mt-0.5 font-semibold">
+              Cambridge International · Economics (9708)
+              <span className="ml-2 font-mono text-xs font-normal text-muted-foreground">
+                ({visiblePapers.length} {hideAttempted ? "unattempted" : "papers"} available)
+              </span>
+            </p>
+          </div>
+          <label className="flex items-center gap-2.5 cursor-pointer select-none rounded-lg border border-border/70 bg-background/80 px-3 py-1.5 text-xs">
+            <Switch
+              checked={hideAttempted}
+              onCheckedChange={toggleHideAttempted}
+              aria-label="Hide attempted MCQ papers"
+            />
+            <span className="font-semibold text-foreground">Hide attempted</span>
+            {attemptedCount > 0 ? (
+              <UiBadge variant="secondary" className="font-mono text-[10px]">
+                {attemptedCount} done
+              </UiBadge>
+            ) : null}
+          </label>
         </div>
 
+        {hideAttempted && visiblePapers.length === 0 ? (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-5 text-center space-y-2.5">
+            <p className="text-sm font-semibold text-foreground">
+              You have attempted every published Cambridge 9708 MCQ paper!
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Turn off "Hide attempted" to revisit past papers for timed revision.
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => toggleHideAttempted(false)}
+            >
+              Show attempted papers ({papers.length})
+            </Button>
+          </div>
+        ) : (
+        <>
         <div className="grid gap-4 sm:grid-cols-2">
           <PaperSelect label="Year" value={activeYear} options={years} onChange={chooseYear} />
           <PaperSelect
@@ -4359,7 +4461,11 @@ function PastPaperSelector({
             options={matchingPapers.map((paper) => paper.id)}
             format={(id) => {
               const paper = matchingPapers.find((entry) => entry.id === id);
-              return paper ? paperCode(paper) : "Select a paper";
+              if (!paper) return "Select a paper";
+              const att = getAttemptForPaper(paper);
+              return att && !hideAttempted
+                ? `${paperCode(paper)} · Done (${att.latestScore ?? 0}/${att.latestTotal})`
+                : paperCode(paper);
             }}
             onChange={choosePaperId}
           />
@@ -4394,6 +4500,11 @@ function PastPaperSelector({
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-semibold">{selectedPaper.title}</p>
+                  {selectedPaperAttempt ? (
+                    <UiBadge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[10px] font-semibold">
+                      Attempted · {selectedPaperAttempt.latestScore ?? 0}/{selectedPaperAttempt.latestTotal}
+                    </UiBadge>
+                  ) : null}
                   {activeDraftPaperId === selectedPaper.id ? (
                     <UiBadge variant="secondary" className="border-primary/40 text-primary text-[10px] uppercase font-bold tracking-wider">
                       In-Progress ({activeDraftAnswersCount} answered)
@@ -4451,6 +4562,8 @@ function PastPaperSelector({
           <p className="text-sm text-muted-foreground">
             No paper is available for this combination. Choose another session or level.
           </p>
+        )}
+        </>
         )}
       </CardContent>
     </Card>
@@ -4558,6 +4671,7 @@ function parseAnswerKeyFromText(text: string): Record<number, Letter> {
 
 function TopicalPaperShowcase({
   topicalPapers,
+  attemptedHistory = [],
   busy,
   busyPaperId,
   onStart,
@@ -4570,6 +4684,7 @@ function TopicalPaperShowcase({
   onChangePracticeMode,
 }: {
   topicalPapers: TopicalMcqPaper[];
+  attemptedHistory?: PaperHistoryEntry[];
   busy: boolean;
   busyPaperId: string | null;
   onStart: (paper: TopicalMcqPaper) => void;
@@ -4583,34 +4698,55 @@ function TopicalPaperShowcase({
 }) {
   const [selectedLevel, setSelectedLevel] = useState<"as" | "a2">("as");
   const [selectedDomain, setSelectedDomain] = useState<"all" | "micro" | "macro">("all");
+  const [hideAttempted, setHideAttempted] = useState<boolean>(readHideAttemptedPreference);
   const [selectedId, setSelectedId] = useState<string>(
     topicalPapers[0]?.id ?? "topical-9708-as-price-system-micro",
+  );
+
+  const toggleHideAttempted = (next: boolean) => {
+    setHideAttempted(next);
+    writeHideAttemptedPreference(next);
+  };
+
+  const getAttemptForTopical = useCallback(
+    (paper: TopicalMcqPaper): PaperHistoryEntry | null => {
+      const targetFull = `topical past paper: ${paper.title}`.toLowerCase();
+      const targetTitle = paper.title.toLowerCase();
+      const targetShort = paper.shortTitle.toLowerCase();
+      return (
+        attemptedHistory.find((e) => {
+          const t = (e.title || "").trim().toLowerCase();
+          return t === targetFull || t === targetTitle || (t.includes("topical") && t.includes(targetShort));
+        }) ?? null
+      );
+    },
+    [attemptedHistory],
   );
 
   const filteredPapers = useMemo(() => {
     return topicalPapers.filter((p) => {
       if (p.level !== selectedLevel) return false;
       if (selectedDomain !== "all" && p.domain !== selectedDomain) return false;
+      if (hideAttempted && getAttemptForTopical(p)) return false;
       return true;
     });
-  }, [topicalPapers, selectedLevel, selectedDomain]);
+  }, [topicalPapers, selectedLevel, selectedDomain, hideAttempted, getAttemptForTopical]);
 
   const activeTopic = useMemo(() => {
     return (
       filteredPapers.find((p) => p.id === selectedId) ??
       filteredPapers[0] ??
-      topicalPapers[0] ??
       null
     );
-  }, [filteredPapers, selectedId, topicalPapers]);
+  }, [filteredPapers, selectedId]);
 
-  if (topicalPapers.length === 0 || !activeTopic) return null;
+  if (topicalPapers.length === 0) return null;
 
-  const isBusyActive = busy && busyPaperId === activeTopic.id;
-  const isDraftActive = activeDraftPaperId === activeTopic.id;
-  const uniqueSourcePapers = Array.from(
-    new Set(activeTopic.questions.map((q) => q.sourcePaperCode)),
-  );
+  const isBusyActive = activeTopic ? busy && busyPaperId === activeTopic.id : false;
+  const isDraftActive = activeTopic ? activeDraftPaperId === activeTopic.id : false;
+  const uniqueSourcePapers = activeTopic
+    ? Array.from(new Set(activeTopic.questions.map((q) => q.sourcePaperCode)))
+    : [];
 
   return (
     <div className="space-y-5">
@@ -4657,38 +4793,61 @@ function TopicalPaperShowcase({
           </button>
         </div>
 
-        <div className="flex items-center gap-1 rounded-lg border border-border/70 bg-muted/30 p-0.5 text-xs">
-          {(
-            [
-              { id: "all", label: "All Units" },
-              { id: "micro", label: "Microeconomics" },
-              { id: "macro", label: "Macroeconomics" },
-            ] as const
-          ).map((d) => (
-            <button
-              key={d.id}
-              type="button"
-              onClick={() => setSelectedDomain(d.id)}
-              className={cn(
-                "rounded-md px-2.5 py-1 font-medium transition-colors",
-                selectedDomain === d.id
-                  ? "bg-background text-foreground shadow-2xs"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {d.label}
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-2 cursor-pointer select-none rounded-lg border border-border/70 bg-background/80 px-2.5 py-1 text-xs">
+            <Switch
+              checked={hideAttempted}
+              onCheckedChange={toggleHideAttempted}
+              aria-label="Hide attempted topical papers"
+            />
+            <span className="font-semibold text-foreground">Hide attempted</span>
+          </label>
+          <div className="flex items-center gap-1 rounded-lg border border-border/70 bg-muted/30 p-0.5 text-xs">
+            {(
+              [
+                { id: "all", label: "All Units" },
+                { id: "micro", label: "Microeconomics" },
+                { id: "macro", label: "Macroeconomics" },
+              ] as const
+            ).map((d) => (
+              <button
+                key={d.id}
+                type="button"
+                onClick={() => setSelectedDomain(d.id)}
+                className={cn(
+                  "rounded-md px-2.5 py-1 font-medium transition-colors",
+                  selectedDomain === d.id
+                    ? "bg-background text-foreground shadow-2xs"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
-      {/* Main 2-Column Workspace: Topic Grid on Left, Selected Topic Details & Launch Card on Right */}
+      {!activeTopic ? (
+        <Card>
+          <CardContent className="py-8 text-center space-y-2.5">
+            <p className="text-sm font-semibold text-foreground">
+              All topical papers in this filter have been attempted!
+            </p>
+            <Button type="button" size="sm" variant="outline" onClick={() => toggleHideAttempted(false)}>
+              Show attempted topical papers
+            </Button>
+          </CardContent>
+        </Card>
+      ) : (
+      /* Main 2-Column Workspace: Topic Grid on Left, Selected Topic Details & Launch Card on Right */
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">
         {/* Left: Compact Scannable Topic Selector Grid */}
         <div className="grid gap-2.5 sm:grid-cols-2 content-start">
           {filteredPapers.map((paper) => {
             const isSelected = paper.id === activeTopic.id;
             const isDraft = activeDraftPaperId === paper.id;
+            const topicAttempt = getAttemptForTopical(paper);
             return (
               <button
                 key={paper.id}
@@ -4706,9 +4865,16 @@ function TopicalPaperShowcase({
                     <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-primary">
                       {paper.topicNumber} · {paper.domain === "micro" ? "Micro" : "Macro"}
                     </span>
-                    <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
-                      {paper.questionCount} Qs
-                    </span>
+                    <div className="flex items-center gap-1">
+                      {topicAttempt ? (
+                        <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                          {topicAttempt.latestScore ?? 0}/{topicAttempt.latestTotal}
+                        </span>
+                      ) : null}
+                      <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-muted-foreground">
+                        {paper.questionCount} Qs
+                      </span>
+                    </div>
                   </div>
                   <p className="text-xs sm:text-sm font-bold text-foreground leading-snug line-clamp-2">
                     {paper.shortTitle}
@@ -4856,6 +5022,7 @@ function TopicalPaperShowcase({
           </Card>
         </div>
       </div>
+      )}
     </div>
   );
 }

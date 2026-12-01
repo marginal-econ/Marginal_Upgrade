@@ -144,6 +144,8 @@ export function DataResponseStudio() {
     } catch {
       // ignore
     }
+    setLastSubmission(null);
+    setActiveQuestionIdx(0);
     setAnswers({});
   }, [selectedPaperId]);
 
@@ -279,32 +281,36 @@ export function DataResponseStudio() {
     },
   });
 
-  // Quick Action: Copy extract snippet to current question answer
+  // Quick Action: Copy extract snippet to current question answer (syncs BOTH number and id keys)
   const handleInsertExtractQuote = (paragraphText: string) => {
     if (!currentQuestion) return;
     const key = currentQuestion.number;
-    const existing = answers[key] || "";
+    const existing = answers[key] || answers[currentQuestion.id] || "";
     const quote = `As stated in the extract: "${paragraphText.slice(0, 140)}..." `;
+    const nextVal = existing ? `${existing}\n\n${quote}` : quote;
     setAnswers({
       ...answers,
-      [key]: existing ? `${existing}\n\n${quote}` : quote,
+      [key]: nextVal,
+      [currentQuestion.id]: nextVal,
     });
     toast.success("Inserted extract quote into answer.");
   };
 
-  // Quick Action: Insert diagram analysis template
+  // Quick Action: Insert diagram analysis template (syncs BOTH number and id keys)
   const handleInsertDiagramTemplate = (q: DataResponseQuestion) => {
     if (!q.diagramSpec) return;
     const key = q.number;
-    const existing = answers[key] || "";
+    const existing = answers[key] || answers[q.id] || "";
     const axesY = q.diagramSpec.yLabel;
     const axesX = q.diagramSpec.xLabel;
     const shift = q.diagramGuidance?.shiftDescription || "Shift direction...";
     const eq = q.diagramGuidance?.equilibriumDescription || "Equilibrium changes from (P1, Q1) to (P2, Q2)...";
     const template = `[DIAGRAM ANALYSIS: ${q.diagramGuidance?.diagramName || "Cambridge Economic Model"}]\n- Vertical Axis: ${axesY}\n- Horizontal Axis: ${axesX}\n- Initial Equilibrium: (P1, Q1) established where initial curves intersect.\n- Curve Shift: ${shift}\n- New Equilibrium: ${eq}`;
+    const nextVal = existing ? `${existing}\n\n${template}` : template;
     setAnswers({
       ...answers,
-      [key]: existing ? `${existing}\n\n${template}` : template,
+      [key]: nextVal,
+      [q.id]: nextVal,
     });
     toast.success("Inserted Cambridge diagram analysis template into answer.");
   };
@@ -1382,14 +1388,14 @@ export function DataResponseStudio() {
                         <Badge
                           className={cn(
                             "font-mono text-xs font-bold",
-                            result.diagramEvaluation.marksAwarded === (currentQuestion?.diagramGuidance?.marksAllocated || 2)
+                            result.diagramEvaluation.marksAwarded === (result.diagramEvaluation.maxMarks ?? 2)
                               ? "bg-emerald-600 text-white"
                               : result.diagramEvaluation.marksAwarded > 0
                               ? "bg-primary text-primary-foreground"
                               : "bg-destructive text-destructive-foreground"
                           )}
                         >
-                          Diagram Marks: {result.diagramEvaluation.marksAwarded} / {currentQuestion?.diagramGuidance?.marksAllocated || 2}
+                          Diagram Marks: {result.diagramEvaluation.marksAwarded} / {result.diagramEvaluation.maxMarks ?? 2}
                         </Badge>
                       </div>
 
@@ -1457,23 +1463,78 @@ export function DataResponseStudio() {
                     </div>
                   )}
 
-                  {/* AO Breakdown Pills */}
-                  <div className="flex flex-wrap items-center gap-3 text-xs bg-muted/40 p-2.5 rounded-lg border border-border/50">
-                    <span className="font-semibold text-muted-foreground uppercase text-[10px] tracking-wider">
-                      AO Allocation:
-                    </span>
-                    <span className="font-mono">
-                      <strong>AO1 (Knowledge):</strong> {result.aoBreakdown.knowledge.awarded}/{result.aoBreakdown.knowledge.outOf}
-                    </span>
-                    <span className="font-mono">
-                      <strong>AO2 (Analysis):</strong> {result.aoBreakdown.analysis?.awarded ?? (result.aoBreakdown as any).application?.awarded ?? 0}/{result.aoBreakdown.analysis?.outOf ?? (result.aoBreakdown as any).application?.outOf ?? 0}
-                    </span>
-                    {result.aoBreakdown.evaluation && result.aoBreakdown.evaluation.outOf > 0 && (
-                      <span className="font-mono text-primary font-bold">
-                        <strong>AO3 (Evaluation):</strong> {result.aoBreakdown.evaluation.awarded}/{result.aoBreakdown.evaluation.outOf}
+                  {/* AO Breakdown Pills + Per-AO Examiner Comments */}
+                  <div className="space-y-2 bg-muted/40 p-3 rounded-lg border border-border/50 text-xs">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <span className="font-semibold text-muted-foreground uppercase text-[10px] tracking-wider">
+                        AO Allocation:
                       </span>
+                      <span className="font-mono">
+                        <strong>AO1 (Knowledge):</strong> {result.aoBreakdown.knowledge.awarded}/{result.aoBreakdown.knowledge.outOf}
+                      </span>
+                      <span className="font-mono">
+                        <strong>AO2 (Analysis):</strong> {result.aoBreakdown.analysis?.awarded ?? (result.aoBreakdown as any).application?.awarded ?? 0}/{result.aoBreakdown.analysis?.outOf ?? (result.aoBreakdown as any).application?.outOf ?? 0}
+                      </span>
+                      {result.aoBreakdown.evaluation && result.aoBreakdown.evaluation.outOf > 0 && (
+                        <span className="font-mono text-primary font-bold">
+                          <strong>AO3 (Evaluation):</strong> {result.aoBreakdown.evaluation.awarded}/{result.aoBreakdown.evaluation.outOf}
+                        </span>
+                      )}
+                    </div>
+                    {(result.aoBreakdown.knowledge.comment || result.aoBreakdown.analysis?.comment || result.aoBreakdown.evaluation?.comment) && (
+                      <div className="grid gap-1.5 pt-1.5 border-t border-border/40 text-[11px] text-muted-foreground">
+                        {result.aoBreakdown.knowledge.comment && (
+                          <p><strong className="text-foreground">AO1:</strong> {stripStars(result.aoBreakdown.knowledge.comment)}</p>
+                        )}
+                        {result.aoBreakdown.analysis?.comment && (
+                          <p><strong className="text-foreground">AO2:</strong> {stripStars(result.aoBreakdown.analysis.comment)}</p>
+                        )}
+                        {result.aoBreakdown.evaluation?.outOf && result.aoBreakdown.evaluation.comment && (
+                          <p><strong className="text-foreground">AO3:</strong> {stripStars(result.aoBreakdown.evaluation.comment)}</p>
+                        )}
+                      </div>
                     )}
                   </div>
+
+                  {/* Concrete Itemized Mark-Point Ledger */}
+                  {result.pointBreakdown && result.pointBreakdown.length > 0 && (
+                    <div className="space-y-2 rounded-xl border border-border/70 bg-card/70 p-3.5">
+                      <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-foreground">
+                        <span>Itemized Mark-Point Ledger</span>
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          Sum: {result.pointBreakdown.reduce((s, p) => s + p.marksAwarded, 0)}/{result.maxMark}
+                        </span>
+                      </div>
+                      <div className="space-y-1.5">
+                        {result.pointBreakdown.map((pt, pIdx) => (
+                          <div
+                            key={pIdx}
+                            className={cn(
+                              "rounded-lg border p-2.5 text-xs space-y-1",
+                              pt.marksAwarded === pt.maxMarks
+                                ? "border-emerald-500/30 bg-emerald-500/5"
+                                : pt.marksAwarded > 0
+                                  ? "border-blue-500/30 bg-blue-500/5"
+                                  : "border-amber-500/30 bg-amber-500/5",
+                            )}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-foreground">{stripStars(pt.criterion)}</span>
+                              <Badge variant="outline" className="font-mono text-[10px] shrink-0">
+                                {pt.ao} · {pt.marksAwarded}/{pt.maxMarks}
+                              </Badge>
+                            </div>
+                            <p className="text-[11px] text-muted-foreground">{stripStars(pt.reason)}</p>
+                            {pt.verbatimEvidence && (
+                              <p className="text-[11px] italic text-emerald-700 dark:text-emerald-300">
+                                Evidence: &ldquo;{stripStars(pt.verbatimEvidence)}&rdquo;
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Specific Mark Scheme Criteria Met & Credited Reasoning */}
                   {result.specificCriteriaMet && result.specificCriteriaMet.length > 0 ? (

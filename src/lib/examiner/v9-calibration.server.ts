@@ -162,7 +162,8 @@ export function computeV9CalibratedMark(input: V9CalibrationInput): V9Calibratio
 
   // 1. Assemble heterogeneous signals with reliability weights
   const isTopConsensus =
-    Math.min(prosecutorMark, defenceMark) >= Math.round(maxMark * 0.75);
+    Math.min(prosecutorMark, defenceMark) >= Math.round(maxMark * 0.75) &&
+    (judgeMark === null || judgeMark >= Math.round(maxMark * 0.75));
   const weightedSignals: Array<{ name: string; mark: number; weight: number }> = [
     { name: "prosecutor", mark: prosecutorMark, weight: 1.3 },
     { name: "defence", mark: defenceMark, weight: 1.3 },
@@ -174,17 +175,35 @@ export function computeV9CalibratedMark(input: V9CalibrationInput): V9Calibratio
     }
   }
   if (decomposed && Number.isFinite(decomposed.decomposedTotal)) {
-    weightedSignals.push({ name: "decomposed", mark: decomposed.decomposedTotal, weight: 0.9 });
+    // Prevent decomposed channel from dragging unanimous Top-Band 20m/12m scripts downward by 2+ marks
+    const decompDragsTopBand = isTopConsensus && decomposed.decomposedTotal <= Math.round(maxMark * 0.68);
+    if (!decompDragsTopBand) {
+      weightedSignals.push({ name: "decomposed", mark: decomposed.decomposedTotal, weight: 0.9 });
+    }
   }
   if (rubric && Number.isFinite(rubric.rubricEstimatedMark)) {
-    weightedSignals.push({ name: "rubric", mark: rubric.rubricEstimatedMark, weight: 0.5 });
+    weightedSignals.push({ name: "rubric", mark: rubric.rubricEstimatedMark, weight: 0.65 });
   }
-  if (creditLedger && Number.isFinite(creditLedger.ledgerTotal) && maxMark <= 8) {
-    weightedSignals.push({ name: "credit_ledger", mark: creditLedger.ledgerTotal, weight: 0.85 });
+  if (creditLedger && Number.isFinite(creditLedger.ledgerTotal)) {
+    const ledgerWeight = maxMark <= 8 ? 0.85 : 0.75;
+    weightedSignals.push({ name: "credit_ledger", mark: creditLedger.ledgerTotal, weight: ledgerWeight });
+  }
+  if (antiFluency && Number.isFinite(antiFluency.strippedMark)) {
+    // Anti-fluency is strongest when detecting eloquent fluff (!topBandJustified) or confirming low/mid substance;
+    // avoid dragging unanimous Top-Band scripts down unless a real core barrier was flagged.
+    const afDragsCleanTop =
+      isTopConsensus && antiFluency.topBandJustified && antiFluency.strippedMark < Math.round(maxMark * 0.75);
+    if (!afDragsCleanTop) {
+      weightedSignals.push({
+        name: "anti_fluency",
+        mark: antiFluency.strippedMark,
+        weight: antiFluency.topBandJustified ? 0.55 : 0.85,
+      });
+    }
   }
   if (comparativeMark !== null && Number.isFinite(comparativeMark)) {
     const isLowBandConsensus = Math.max(prosecutorMark, defenceMark) <= Math.round(maxMark * 0.45);
-    const compDragsTopBand = isTopConsensus && comparativeMark <= Math.round(maxMark * 0.7);
+    const compDragsTopBand = isTopConsensus && comparativeMark <= Math.round(maxMark * 0.74);
     if (
       !(isLowBandConsensus && comparativeMark > Math.max(prosecutorMark, defenceMark) + 1) &&
       !compDragsTopBand
@@ -196,11 +215,11 @@ export function computeV9CalibratedMark(input: V9CalibrationInput): V9Calibratio
     weightedSignals.push({
       name: "blank_slate",
       mark: estimateBlankSlateMark(blankSlate, maxMark, split),
-      weight: 0.4,
+      weight: 0.45,
     });
   }
   if (judgeMark !== null && Number.isFinite(judgeMark)) {
-    weightedSignals.push({ name: "principal_judge", mark: judgeMark, weight: 2.8 });
+    weightedSignals.push({ name: "principal_judge", mark: judgeMark, weight: 3.0 });
   }
 
   // 2. Bayesian-Ordinal Level Posterior across heterogeneous channels
@@ -242,8 +261,8 @@ export function computeV9CalibratedMark(input: V9CalibrationInput): V9Calibratio
   let fused =
     fatalViolations > 0
       ? Math.floor(fusedFloat)
-      : maxMark === 12 && isTopConsensus && moderateViolations === 0
-        ? Math.round(fusedFloat + 0.2)
+      : isTopConsensus && moderateViolations === 0 && maxMark >= 12
+        ? Math.round(fusedFloat + 0.25)
         : Math.round(fusedFloat);
 
   // Anchor fused mark cleanly within winning ordinal level if posterior is confident (>= 0.55)
@@ -270,6 +289,32 @@ export function computeV9CalibratedMark(input: V9CalibrationInput): V9Calibratio
   if (fatalViolations > 0) {
     const fatalCeiling = maxMark >= 20 ? 8 : maxMark === 12 ? 5 : 4;
     fused = Math.min(fused, fatalCeiling);
+  } else if (moderateViolations >= 2) {
+    // Two or more verified deterministic Cambridge law/definition errors cap at mid-band ceiling
+    const multiModCeiling = maxMark >= 20 ? 11 : maxMark === 12 ? 7 : 5;
+    fused = Math.min(fused, multiModCeiling);
+  }
+
+  // Cambridge One-Sided / Missing-AO3-Judgement Ceiling (12m / 20m):
+  // When TWO independent auditors agree a response is one-sided or lacks genuine AO3 weighing,
+  // it cannot enter Top Band (9+/12 or 14+/20) regardless of fluent AO2 prose.
+  if (maxMark >= 12 && !isTopConsensus) {
+    const afOneSided =
+      antiFluency != null &&
+      !antiFluency.topBandJustified &&
+      (antiFluency.missingCoreBarrier === "one_sided_policy" ||
+        antiFluency.missingCoreBarrier === "missing_ao3_weighing");
+    const rubricWeakAo3 =
+      rubric != null &&
+      (rubric.ao3Verdict === "asserted_generic" ||
+        rubric.ao3Verdict === "none" ||
+        rubric.coveredComponentsCount < rubric.requiredComponentsCount);
+    const judgeWeakAo3 =
+      judgeAo != null && split.ao3_marks > 0 && judgeAo.ao3 <= Math.floor(split.ao3_marks * 0.5);
+    if (afOneSided && (rubricWeakAo3 || judgeWeakAo3)) {
+      const oneSidedCap = maxMark === 12 ? 8 : 13;
+      fused = Math.min(fused, oneSidedCap);
+    }
   }
 
   // 20m descriptive-only / gap-contradiction L2 ceiling when multiple independent structural signals agree
@@ -396,3 +441,8 @@ export function computeV9CalibratedMark(input: V9CalibrationInput): V9Calibratio
     reviewReason,
   };
 }
+
+/** Marginal Engine V10 alias for the upgraded Bayesian-Ordinal calibration engine. */
+export const computeV10CalibratedMark = computeV9CalibratedMark;
+export type V10CalibrationInput = V9CalibrationInput;
+export type V10CalibrationResult = V9CalibrationResult;

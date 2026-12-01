@@ -9,116 +9,110 @@ export type FormattedFeedbackLine = {
 
 export type FormattedThreeLineFeedback = {
   concept?: string;
-  line1: FormattedFeedbackLine; // Correct Answer mechanism
-  line2: FormattedFeedbackLine; // Distractor Trap
-  line3: FormattedFeedbackLine; // Takeaway / Golden Rule
-  plainText: string;            // Exactly 3 lines separated by \n
+  line1: FormattedFeedbackLine; // Correct Answer mechanism (complete, never cut short)
+  line2: FormattedFeedbackLine; // Distractor Trap (complete, never cut short)
+  line3: FormattedFeedbackLine; // Takeaway / Golden Rule (complete, crisp)
+  optionNotes?: Partial<Record<"A" | "B" | "C" | "D", string>>;
+  plainText: string;            // Exactly 3 balanced lines separated by \n
 };
 
 /**
- * Cleans out filler words, redundant question stems, and parenthetical bloat,
- * ensuring each line remains strictly 1 razor-sharp sentence of 8-16 words.
+ * Splits text into complete sentences while protecting standard abbreviations (e.g., i.e., vs., fig., no.)
+ * and decimal numbers (0.5, 1.25). Avoids lookbehinds for full Safari / WebKit compatibility.
  */
-export function cleanAndShortenSentence(raw: unknown, maxChars = 110): string {
-  if (typeof raw !== "string" || !raw.trim()) return "";
+function splitCompleteSentences(cleaned: string): string[] {
+  if (!cleaned) return [];
+  const sentences: string[] = [];
+  const re = /([.!?])\s+(?=[A-Z0-9"'(]|$)/g;
+  let lastIdx = 0;
+  let m: RegExpExecArray | null;
 
-  let cleaned = stripStars(raw)
-    // Remove emojis
-    .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, "")
-    // Remove list markers, numbers, or bullet points
-    .replace(/^[-•*#\d.]+\s*/, "")
-    // Remove headers like "Why Option D Works:", "Golden Rule:", "The Trap:", "Distractor:", "Speed Tip:"
-    .replace(
-      /^(?:Why\s+Option\s+[A-D]\s+Works|Option\s+[A-D]\s+(?:is\s+(?:uniquely\s+)?correct\s+(?:because|as)\s+|works\s+because\s+|is\s+the\s+official\s+mark\s+scheme\s+answer\s+because\s+)|The\s+trap\s*(?:is|:)\s*|The\s+distractor\s*(?:trap\s*)?(?:is|:)\s*|Distractor\s*(?:is|:)\s*|Golden\s+Rule\s*(?:is|:)\s*|Rule\s*(?:is|:)\s*|Takeaway\s*(?:is|:)\s*|Speed\s+Tip\s*(?:is|:)\s*|Remember\s*:\s*|Trap\s*:\s*)/i,
-      "",
-    )
-    // Remove verbose explanatory clauses
-    .replace(
-      /^(?:This\s+is\s+because|Because|As|Under\s+Cambridge\s+(?:9708|syllabus\s+conventions)[^,:]*[,:]\s*|It\s+is\s+important\s+to\s+note\s+that|A\s+[a-z\s-]+\s+is\s+defined\s+by\s+(?:two\s+key\s+characteristics|the\s+fact\s+that):\s*|The\s+most\s+tempting\s+wrong\s+option\s+is\s+[A-D]\s*\([^)]*\)\.?\s*)/i,
-      "",
-    )
-    // Strip parenthetical definitions that bloat the line
-    .replace(
-      /\s*\((?:access\s+can\s+be\s+restricted|usually\s+via\s+a\s+price\s+mechanism|one\s+person's\s+use\s+diminishes[^)]*|one\s+person's\s+consumption\s+reduces[^)]*)\)/gi,
-      "",
-    )
-    // Replace verbose "Candidates frequently confuse X with Y" with "Confuses X with Y"
-    .replace(/^(?:Candidates|Students)\s+(?:frequently|often)\s+confuse\s+/i, "Confuses ")
-    .replace(/^(?:The\s+distractor\s+relies\s+on\s+the\s+misconception\s+that\s+)/i, "Confuses ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  // If first character is lowercase, capitalize it
-  if (cleaned) {
-    cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-  }
-
-  // Extract single first sentence (stopping at period, exclamation, or question mark)
-  // Avoid regex lookbehinds for full Safari / WebKit compatibility.
-  const sentenceEndRegex = /([.!?])\s+(?=[A-Z0-9"']|$)/g;
-  const match = sentenceEndRegex.exec(cleaned);
-  let firstSentence = match ? cleaned.slice(0, match.index + match[1].length).trim() : cleaned;
-
-  // Protect standard economic abbreviations (e.g., i.e., vs., fig., no.)
-  if (/^(e\.g\.|i\.e\.|fig\.|no\.|vs\.)/i.test(firstSentence) && match) {
-    const nextMatch = sentenceEndRegex.exec(cleaned);
-    if (nextMatch) {
-      firstSentence = cleaned.slice(0, nextMatch.index + nextMatch[1].length).trim();
+  while ((m = re.exec(cleaned)) !== null) {
+    const candidate = cleaned.slice(lastIdx, m.index + m[1].length).trim();
+    // Keep abbreviations glued to the same sentence
+    if (/(?:\be\.g\.|\bi\.e\.|\bfig\.|\bno\.|\bvs\.|\bdr\.|\bmr\.|\bms\.)$/i.test(candidate)) {
+      continue;
     }
+    if (candidate) sentences.push(candidate);
+    lastIdx = m.index + m[0].length;
   }
 
-  // If sentence still exceeds maxChars, trim cleanly at natural clause boundaries
-  if (firstSentence.length > maxChars) {
-    const clauseBreaks = ["; ", " — ", ", so ", ", because ", ", meaning ", ", where ", ", as "];
-    for (const brk of clauseBreaks) {
-      const idx = firstSentence.indexOf(brk, 45);
-      if (idx !== -1 && idx <= maxChars) {
-        firstSentence = firstSentence.slice(0, idx).trim();
-        break;
-      }
-    }
-    if (firstSentence.length > maxChars) {
-      const lastSpace = firstSentence.lastIndexOf(" ", maxChars - 2);
-      firstSentence =
-        (lastSpace > 40 ? firstSentence.slice(0, lastSpace) : firstSentence.slice(0, maxChars - 2)).trim() + "…";
-    }
-  }
-
-  if (firstSentence && !/[.!?…]$/.test(firstSentence)) {
-    firstSentence += ".";
-  }
-
-  return firstSentence;
+  const tail = cleaned.slice(lastIdx).trim();
+  if (tail) sentences.push(tail);
+  return sentences;
 }
 
 /**
- * Extracts a single punchy, pitch-accurate sentence from potentially verbose text.
- * Backwards compatible with existing unit tests and callers while enforcing conciseness.
+ * Cleans filler headers/markdown and returns complete, well-proportioned sentences:
+ * - NEVER truncates mid-sentence with "…" so no explanation is ever cut short.
+ * - Keeps 1–2 complete sentences within `maxChars` so no explanation becomes a bloated wall of text.
  */
-export function extractSinglePunchySentence(raw: unknown, maxChars = 140): string {
+export function cleanAndShortenSentence(raw: unknown, maxChars = 260, maxSentences = 2): string {
   if (typeof raw !== "string" || !raw.trim()) return "";
 
-  // 1. Clean asterisks and excess whitespace
   let cleaned = stripStars(raw)
-    .replace(/^[-•*#\d.]+\s*/, "") // remove leading list numbers or bullet points
+    .replace(/[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/gu, "")
+    .replace(/^[-•*#\d.]+\s*/, "")
+    .replace(
+      /^(?:Why\s+Option\s+[A-D]\s+Works\s*:?\s*|Option\s+[A-D]\s+(?:is\s+(?:uniquely\s+)?correct\s+(?:because|as)\s+|works\s+because\s+|is\s+the\s+official\s+mark\s+scheme\s+answer\s+because\s+)|The\s+trap\s*(?:is|:)\s*|The\s+distractor\s*(?:trap\s*)?(?:is|:)\s*|Distractor\s*(?:is|:)\s*|Golden\s+Rule\s*(?:is|:)\s*|Rule\s*(?:is|:)\s*|Takeaway\s*(?:is|:)\s*|Speed\s+Tip\s*(?:is|:)\s*|Remember\s*:\s*|Trap\s*:\s*)/i,
+      "",
+    )
+    .replace(
+      /^(?:This\s+is\s+because\s+|Because\s+|Under\s+Cambridge\s+(?:9708|syllabus\s+conventions)[^,:]*[,:]\s*|It\s+is\s+important\s+to\s+note\s+that\s+)/i,
+      "",
+    )
     .replace(/\s+/g, " ")
     .trim();
 
-  // 2. Identify the first sentence end, avoiding common abbreviations and decimal points
-  // Avoid regex lookbehinds for full Safari / WebKit compatibility.
-  const sentenceEndRegex = /([.!?])\s+(?=[A-Z0-9"']|$)/g;
-  const match = sentenceEndRegex.exec(cleaned);
-  let firstSentence = match ? cleaned.slice(0, match.index + match[1].length).trim() : cleaned;
+  if (!cleaned) return "";
+  cleaned = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 
-  // If first sentence has abbreviations that were falsely split (e.g. "e.g.", "i.e."), take up to next sentence
-  if (/^(e\.g\.|i\.e\.|fig\.|no\.|vs\.)/i.test(firstSentence) && match) {
-    const nextMatch = sentenceEndRegex.exec(cleaned);
-    if (nextMatch) {
-      firstSentence = cleaned.slice(0, nextMatch.index + nextMatch[1].length).trim();
+  const sentences = splitCompleteSentences(cleaned);
+  if (sentences.length === 0) return "";
+
+  // Always preserve at least the FULL first sentence (NEVER cut a single sentence short mid-thought!).
+  // Add a 2nd complete sentence if it fits cleanly within maxChars so multi-step explanations stay whole.
+  let out = sentences[0]!;
+  if (maxSentences >= 2 && sentences.length >= 2) {
+    const combined = `${out} ${sentences[1]}`;
+    if (combined.length <= maxChars) {
+      out = combined;
     }
   }
 
-  // 3. If first sentence is excessively long (> maxChars), safely clamp at a natural clause break
+  // Only if a single run-on sentence is truly extreme (> maxChars + 80), trim at a clean clause boundary
+  if (out.length > maxChars + 80) {
+    const clauseBreaks = ["; ", " — ", ". ", ", whereas ", ", while "];
+    for (const brk of clauseBreaks) {
+      const idx = out.indexOf(brk, Math.min(90, Math.floor(maxChars * 0.55)));
+      if (idx !== -1 && idx <= maxChars + 40) {
+        out = out.slice(0, idx).trim();
+        break;
+      }
+    }
+  }
+
+  if (out && !/[.!?]$/.test(out)) {
+    out += ".";
+  }
+
+  return out;
+}
+
+/**
+ * Extracts a single complete, clean sentence from text without mid-word ellipsis truncation.
+ */
+export function extractSinglePunchySentence(raw: unknown, maxChars = 220): string {
+  if (typeof raw !== "string" || !raw.trim()) return "";
+
+  const cleaned = stripStars(raw)
+    .replace(/^[-•*#\d.]+\s*/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  const sentences = splitCompleteSentences(cleaned);
+  let firstSentence = sentences[0] ?? cleaned;
+
   if (firstSentence.length > maxChars) {
     const clauseBreaks = ["; ", " — ", ", because ", ", meaning ", ", where ", ", so "];
     for (const brk of clauseBreaks) {
@@ -128,16 +122,9 @@ export function extractSinglePunchySentence(raw: unknown, maxChars = 140): strin
         break;
       }
     }
-    // If still too long, break at the last space before maxChars
-    if (firstSentence.length > maxChars) {
-      const lastSpace = firstSentence.lastIndexOf(" ", maxChars - 3);
-      firstSentence =
-        (lastSpace > 40 ? firstSentence.slice(0, lastSpace) : firstSentence.slice(0, maxChars - 3)).trim() + "…";
-    }
   }
 
-  // Ensure ends with a period if not ending with punctuation
-  if (firstSentence && !/[.!?…]$/.test(firstSentence)) {
+  if (firstSentence && !/[.!?]$/.test(firstSentence)) {
     firstSentence += ".";
   }
 
@@ -175,7 +162,7 @@ export function generateInstantMcqDiagnostic(options: {
   const studentGotRight = isCorrect ?? (userLetter !== null && userLetter === letter);
   const stem = (questionStem ?? "").toLowerCase();
 
-  // 1. Classification of Goods (Public, Private, Merit, Demerit, Excludable, Rival)
+  // 1. Classification of Goods
   if (
     /beach|park|road|tourist|entry\s*fee|toll|overcrowd|public\s*good|private\s*good|merit\s*good|demerit\s*good|rival|exclud/i.test(
       stem,
@@ -209,7 +196,7 @@ export function generateInstantMcqDiagnostic(options: {
     };
   }
 
-  // 3. Price Elasticity of Demand (PED) & Total Revenue (neutral until v2 AI proof loads)
+  // 3. Price Elasticity of Demand (PED)
   if (/\bped\b|price\s*elastic|inelastic\s*demand|elastic\s*demand|total\s*revenue/i.test(stem)) {
     return {
       concept: "Price Elasticity of Demand (PED)",
@@ -240,7 +227,7 @@ export function generateInstantMcqDiagnostic(options: {
     };
   }
 
-  // 5. Maximum & Minimum Prices (Price Ceilings & Floors)
+  // 5. Maximum & Minimum Prices
   if (/maximum\s*price|minimum\s*price|price\s*ceiling|price\s*floor|rent\s*control/i.test(stem)) {
     return {
       concept: "Government Price Controls",
@@ -254,7 +241,7 @@ export function generateInstantMcqDiagnostic(options: {
     };
   }
 
-  // 6. Indirect Taxes & Subsidies / Tax Incidence
+  // 6. Indirect Taxes & Subsidies
   if (
     /indirect\s*tax|specific\s*tax|ad\s*valorem|subsidy|subsidies|tax\s*incidence|tax\s*burden/i.test(
       stem,
@@ -272,7 +259,7 @@ export function generateInstantMcqDiagnostic(options: {
     };
   }
 
-  // 7. Externalities & Market Failure (neutral until v2 AI proof loads — handles both positive & negative)
+  // 7. Externalities & Market Failure
   if (/externalit|social\s*cost|private\s*cost|social\s*benefit|private\s*benefit|deadweight/i.test(stem)) {
     return {
       concept: "Market Failure & Externalities",
@@ -285,7 +272,7 @@ export function generateInstantMcqDiagnostic(options: {
     };
   }
 
-  // 8. Exchange Rates & Balance of Payments (neutral until v2 AI proof loads — handles appreciation & depreciation)
+  // 8. Exchange Rates & Balance of Payments
   if (/exchange\s*rate|depreciat|appreciat|current\s*account|deficit|surplus|forex|currency/i.test(stem)) {
     return {
       concept: "Exchange Rates & Balance of Payments",
@@ -312,7 +299,7 @@ export function generateInstantMcqDiagnostic(options: {
     };
   }
 
-  // 10. A2 Market Structures (Monopoly / Oligopoly / Labour)
+  // 10. A2 Market Structures
   if (/monopoly|oligopoly|cartel|kinked|supernormal|deadweight|mrp|marginal\s*revenue|marginal\s*cost/i.test(stem)) {
     return {
       concept: "Market Structures & Efficiency",
@@ -326,7 +313,6 @@ export function generateInstantMcqDiagnostic(options: {
     };
   }
 
-  // Fallback: Use Cambridge Syllabus Topic & Subtopic
   const displayConcept = [unit, subtopic || topic].filter(Boolean).join(" · ") || "Cambridge 9708";
   return {
     concept: displayConcept,
@@ -340,12 +326,12 @@ export function generateInstantMcqDiagnostic(options: {
 }
 
 /**
- * Formats any MCQ explanation into strictly AT MOST THREE ultra-concise,
- * pitch-accurate lines.
+ * Formats any MCQ explanation into 3 complete, balanced lines — NEVER cut short mid-sentence
+ * and NEVER bloated into a wall of text:
  *
- * Line 1: Why Option [X] is Correct (economic mechanism, ~12-16 words)
- * Line 2: The Trap (distractor diagnosis / candidate misconception, ~10-14 words)
- * Line 3: Cambridge Takeaway (golden rule / formula / syllabus takeaway, ~8-12 words)
+ * Line 1: Why Option [X] is Correct (1–2 complete sentences showing full mechanism/calculation)
+ * Line 2: The Trap / Trap Avoided (1–2 complete sentences showing exactly why the distractor fails)
+ * Line 3: Cambridge Takeaway (1 crisp, complete syllabus rule)
  */
 export function formatThreeLineMcqFeedback(options: {
   explanation?:
@@ -381,7 +367,6 @@ export function formatThreeLineMcqFeedback(options: {
   const userLetter = userAnswer ? userAnswer.toUpperCase() : null;
   const studentGotRight = isCorrect ?? (userLetter !== null && userLetter === letter);
 
-  // If explanation is null/undefined or loading, generate instant pitch-accurate diagnostic immediately
   let d: McqDiagnostic | null = null;
 
   if (
@@ -400,7 +385,6 @@ export function formatThreeLineMcqFeedback(options: {
         ? explanation.text ?? ""
         : "";
 
-  // If no diagnostic object but we have raw text with legacy multi-card format (Golden Rule, Trap, Speed Tip)
   if (!d && rawText.trim()) {
     const textLower = rawText.toLowerCase();
     if (
@@ -408,11 +392,18 @@ export function formatThreeLineMcqFeedback(options: {
       textLower.includes("distractor trap") ||
       textLower.includes("speed tip")
     ) {
-      // Split into components
-      const parts = rawText.split(/(?:💡\s*Golden\s*Rule|Golden\s*Rule|Top\s*Distractor\s*Trap|The\s*Trap|⚡\s*45-Second\s*Speed\s*Tip|Speed\s*Tip)/i);
+      const parts = rawText.split(
+        /(?:💡\s*Golden\s*Rule|Golden\s*Rule|Top\s*Distractor\s*Trap|The\s*Trap|⚡\s*45-Second\s*Speed\s*Tip|Speed\s*Tip)/i,
+      );
       const reasoningPart = parts[0]?.trim() || "";
-      const trapPart = parts.find((p) => /confuse|trap|misconception|option\s+[a-d]|distractor/i.test(p))?.trim() || parts[2]?.trim() || "";
-      const rulePart = parts.find((p) => /rule|defined|always|check|remember/i.test(p))?.trim() || parts[1]?.trim() || "";
+      const trapPart =
+        parts.find((p) => /confuse|trap|misconception|option\s+[a-d]|distractor/i.test(p))?.trim() ||
+        parts[2]?.trim() ||
+        "";
+      const rulePart =
+        parts.find((p) => /rule|defined|always|check|remember/i.test(p))?.trim() ||
+        parts[1]?.trim() ||
+        "";
 
       d = {
         concept: "",
@@ -421,10 +412,23 @@ export function formatThreeLineMcqFeedback(options: {
         keyRule: rulePart,
         speedTip: "",
       };
+    } else {
+      const nonEmptyLines = rawText
+        .split(/\n+/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+      if (nonEmptyLines.length >= 2) {
+        d = {
+          concept: "",
+          correctReasoning: nonEmptyLines[0]!,
+          distractorTrap: nonEmptyLines[1]!,
+          keyRule: nonEmptyLines[2] || "",
+          speedTip: "",
+        };
+      }
     }
   }
 
-  // If still no diagnostic, generate instant Cambridge 9708 diagnostic
   if (!d) {
     d = generateInstantMcqDiagnostic({
       correctAnswer: letter,
@@ -439,11 +443,10 @@ export function formatThreeLineMcqFeedback(options: {
     });
   }
 
-  let concept = d.concept ? stripStars(d.concept).trim() : undefined;
+  const concept = d.concept ? stripStars(d.concept).trim() : undefined;
 
-  // 1. Line 1: Correct reasoning (maxChars ~115)
-  let l1 = cleanAndShortenSentence(d.correctReasoning, 115);
-  // Strip redundant leading prefix like "Option C is correct because" to keep it razor-sharp
+  // 1. Line 1: Full mechanism / proof (1–2 complete sentences, up to 280 chars — never cut short!)
+  let l1 = cleanAndShortenSentence(d.correctReasoning, 280, 2);
   l1 = l1.replace(
     new RegExp(
       `^(?:Option\\s+${letter}\\s+(?:is\\s+correct\\s+(?:because|as)\\s+|works\\s+because\\s+|is\\s+the\\s+official\\s+mark\\s+scheme\\s+answer\\s+because\\s+))`,
@@ -456,7 +459,7 @@ export function formatThreeLineMcqFeedback(options: {
     l1 = `Satisfies official Cambridge 9708 criteria for Option ${letter}.`;
   }
 
-  // 2. Line 2: Distractor trap — prefer per-option v2 note matching THIS student's chosen wrong letter!
+  // 2. Line 2: Complete distractor diagnosis (1–2 complete sentences, up to 240 chars — never cut short!)
   const chosenOptionKey =
     !studentGotRight &&
     userLetter &&
@@ -465,7 +468,7 @@ export function formatThreeLineMcqFeedback(options: {
       : null;
   const rawTrapSource =
     (chosenOptionKey && d.optionNotes?.[chosenOptionKey]) || d.distractorTrap;
-  let l2 = cleanAndShortenSentence(rawTrapSource, 115);
+  let l2 = cleanAndShortenSentence(rawTrapSource, 240, 2);
   l2 = l2.replace(/^(?:The\s+trap\s*(?:is|:)\s*|Distractor\s*(?:is|:)\s*|Trap\s*:\s*)/i, "");
   if (l2) l2 = l2.charAt(0).toUpperCase() + l2.slice(1);
   if (!l2) {
@@ -476,13 +479,25 @@ export function formatThreeLineMcqFeedback(options: {
         : "Distractors set traps around shift vs movement and elasticity signs.";
   }
 
-  // 3. Line 3: Key rule or Takeaway (maxChars ~95)
+  // 3. Line 3: Complete golden rule / takeaway (1 complete sentence, up to 180 chars — never cut short!)
   const ruleSource = d.keyRule?.trim() ? d.keyRule : d.speedTip;
-  let l3 = cleanAndShortenSentence(ruleSource, 95);
+  let l3 = cleanAndShortenSentence(ruleSource, 180, 1);
   l3 = l3.replace(/^(?:Rule\s*:\s*|Golden\s+Rule\s*:\s*|Takeaway\s*:\s*|Speed\s+tip\s*:\s*)/i, "");
   if (l3) l3 = l3.charAt(0).toUpperCase() + l3.slice(1);
   if (!l3) {
     l3 = "Always test elasticity signs, curve directions, and definitions before deciding.";
+  }
+
+  // Clean per-option notes (complete 1-sentence reason per option, never chopped!)
+  let cleanedOptionNotes: Partial<Record<"A" | "B" | "C" | "D", string>> | undefined;
+  if (d.optionNotes && Object.keys(d.optionNotes).length > 0) {
+    cleanedOptionNotes = {};
+    for (const opt of ["A", "B", "C", "D"] as const) {
+      const note = d.optionNotes[opt];
+      if (note && note.trim()) {
+        cleanedOptionNotes[opt] = cleanAndShortenSentence(note, 200, 2);
+      }
+    }
   }
 
   const line1Badge = `Option ${letter}`;
@@ -500,6 +515,7 @@ export function formatThreeLineMcqFeedback(options: {
     line1: { badge: line1Badge, text: l1 },
     line2: { badge: line2Badge, text: l2 },
     line3: { badge: line3Badge, text: l3 },
+    optionNotes: cleanedOptionNotes,
     plainText,
   };
 }

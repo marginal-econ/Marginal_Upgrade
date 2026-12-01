@@ -121,7 +121,9 @@ export type RefineReportOptions = {
   markSchemeContext?: string;
   neuroSymbolicSummary?: string;
   comparativeJudgement?: ComparativeJudgementResult | null;
-  /** When set, locks the calibrated V4.1 Psychometric Ensemble total mark so Pass 3 only polishes prose & consistency. */
+  /** Optional V10 diagnostic dossier (Question Contract, Anti-Fluency barrier, Credit Ledger, Rubric audit). */
+  diagnosticContext?: string;
+  /** When set, locks the calibrated V10 Ensemble total mark so Stage 3 polishes prose & coherence without changing marks. */
   lockTotalMark?: number;
 };
 
@@ -154,13 +156,26 @@ export async function refineExaminerReport(options: RefineReportOptions): Promis
     comparativeJudgement,
   } = options;
 
-  const promptTemplate = REPORT_REFINER_PROMPT
+  const isMarkLocked = typeof options.lockTotalMark === "number";
+  let promptTemplate = REPORT_REFINER_PROMPT
     .replace(/{max_mark}/g, String(maxMark))
     .replace(/{ao1_marks}/g, String(split.ao1_marks))
     .replace(/{ao2_marks}/g, String(split.ao2_marks))
     .replace(/{ao3_marks}/g, String(split.ao3_marks))
     .replace(/{paper_scope_directive}/g, buildPaperScopeDirective(maxMark))
     .replace(/{ao_evaluation_directive}/g, buildAoEvaluationDirective(maxMark, split));
+
+  if (isMarkLocked) {
+    // Eliminate prompt contradiction: in mark-locked mode, Stage 3 MUST keep the calibrated panel marks
+    // and ensure 100% prose-to-mark alignment, verbatim quotes, and concrete diagnostic precision.
+    promptTemplate = promptTemplate.replace(
+      /   - ACTIVE ANTI-INFLATION RE-LEVELING[\s\S]*?(?=\n2\. ZERO REPETITION)/,
+      `   - MARK-LOCKED DIAGNOSTIC COHERENCE (V10 PANEL LOCK ACTIVE):
+     * The multi-family Cambridge examiner panel has LOCKED the final marks (${options.lockTotalMark}/${maxMark}: AO1=${draftGrading.ao_breakdown.knowledge.awarded}/${split.ao1_marks}, AO2=${draftGrading.ao_breakdown.analysis.awarded}/${split.ao2_marks}, AO3=${draftGrading.ao_breakdown.evaluation.awarded}/${split.ao3_marks}).
+     * Do NOT change these numeric scores. Instead, make EVERY sentence of "examiner_summary", "ao_breakdown.*.comment", "strengths", "weaknesses", "missing_elements", and "actionable_feedback" 100% coherent with these exact marks and band (${draftGrading.band}).
+     * Ensure EVERY verified economic misconception, skipped causal link, one-sided policy gap, missing required diagram, or weak AO3 judgement identified in the diagnostic context is diagnosed clearly with exact verbatim quotes from the essay and concrete rewrite instructions.\n`,
+    );
+  }
 
   const userParts = [
     `EXAM QUESTION (${maxMark} marks · AO1: ${split.ao1_marks}, AO2: ${split.ao2_marks}, AO3: ${split.ao3_marks}):\n${question}\n`,
@@ -173,6 +188,10 @@ export async function refineExaminerReport(options: RefineReportOptions): Promis
 
   if (neuroSymbolicSummary) {
     userParts.push(`${neuroSymbolicSummary}\n`);
+  }
+
+  if (options.diagnosticContext && options.diagnosticContext.trim().length > 0) {
+    userParts.push(`V10 MULTI-CHANNEL DIAGNOSTIC EVIDENCE:\n${options.diagnosticContext.slice(0, 1400)}\n`);
   }
 
   if (comparativeJudgement) {

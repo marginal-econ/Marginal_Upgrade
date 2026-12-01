@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { PRELOADED_DATA_RESPONSE_PAPERS } from "./preloaded-papers";
-import { markDataResponseQuestion, reconcileAoBreakdown } from "./marking-engine.server";
+import { markDataResponseQuestion, reconcileAoBreakdown, resolveRubricLevelForMark } from "./marking-engine.server";
 import type { DataResponsePaper } from "./types";
 
 describe("Cambridge Economics (9708) Data Response Papers & Preloaded Suite", () => {
@@ -308,6 +308,33 @@ describe("Cambridge Economics (9708) Data Response Papers & Preloaded Suite", ()
       expect(blankResult.aoBreakdown.knowledge.awarded).toBe(0);
       expect(blankResult.aoBreakdown.analysis.awarded).toBe(0);
       expect(blankResult.examinerRationale).toContain("0 marks");
+    });
+
+    it("does NOT force AO3=2 on non-evaluative 6-mark Explain/Analyse questions", () => {
+      const res = reconcileAoBreakdown({
+        awardedMark: 5,
+        maxMark: 6,
+        tariff: { ao1: 2, ao2: 4, ao3: 0 },
+        questionTitle: "Explain, using a diagram, how a rise in labour productivity affects aggregate supply. [6]",
+        rawAo: { knowledge: { awarded: 2 }, analysis: { awarded: 3 } },
+      });
+      expect(res.awardedMark).toBe(5);
+      expect(res.aoBreakdown.evaluation).toBeUndefined();
+      expect(res.aoBreakdown.knowledge.outOf).toBe(2);
+      expect(res.aoBreakdown.analysis.outOf).toBe(4);
+      expect(res.aoBreakdown.knowledge.awarded + res.aoBreakdown.analysis.awarded).toBe(5);
+    });
+
+    it("deterministically matches rubricLevelAwarded to awardedMark so badges never contradict scores", () => {
+      const levels = [
+        { level: 1, marksRange: "1–2 marks", label: "Level 1: Basic", description: "Basic points" },
+        { level: 2, marksRange: "3–4 marks", label: "Level 2: Developed", description: "Developed analysis" },
+        { level: 3, marksRange: "5–6 marks", label: "Level 3: Evaluative", description: "Balanced evaluation" },
+      ];
+      expect(resolveRubricLevelForMark(0, 6, levels)?.level).toBe(0);
+      expect(resolveRubricLevelForMark(2, 6, levels)?.level).toBe(1);
+      expect(resolveRubricLevelForMark(4, 6, levels)?.level).toBe(2);
+      expect(resolveRubricLevelForMark(6, 6, levels)?.level).toBe(3);
     });
   });
 });

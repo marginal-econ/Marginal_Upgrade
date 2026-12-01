@@ -1,5 +1,6 @@
 import { chat } from "../ai.server";
-import { MODEL_EXAMINER } from "../examiner/config";
+import { isEvaluativeQuestion, MODEL_EXAMINER } from "../examiner/config";
+import { extractFirstJsonObject } from "../examiner/json";
 import type { DataResponsePaper, DataResponseQuestion, DataResponseExtract } from "./types";
 
 const PARSER_SYSTEM_PROMPT = `You are an expert Cambridge Assessment International Education (CAIE) examination parser.
@@ -76,37 +77,41 @@ Parse Section A Economics 9708 Data Response Case Study, its tables, sub-questio
       maxCompletionTokens: 5000,
     });
 
-    const parsed = JSON.parse(aiResponse.text);
+    const parsed = extractFirstJsonObject(aiResponse.text) as Record<string, any>;
+    if (!parsed || typeof parsed !== "object") {
+      throw new Error("Parser returned invalid JSON.");
+    }
 
     const questions: DataResponseQuestion[] = Array.isArray(parsed.questions)
-      ? parsed.questions.map((q: any, idx: number) => ({
-          id: `q_${Date.now()}_${idx}`,
-          number: String(q.number || `1(${String.fromCharCode(97 + idx)})`),
-          title: String(q.title || `Question ${idx + 1}`),
-          maxMark: Number(q.maxMark || 4),
-          category: q.category || (Number(q.maxMark || 4) >= 6 ? "essay_evaluative" : "short_answer"),
-          tariff: {
-            ao1: Number(
-              q.tariff?.ao1 ??
-                (Number(q.maxMark || 4) >= 6 ? 2 : Math.ceil((q.maxMark || 4) * 0.5)),
+      ? parsed.questions.map((q: any, idx: number) => {
+          const maxMark = Math.max(1, Math.round(Number(q.maxMark || 4)));
+          const title = String(q.title || `Question ${idx + 1}`);
+          const evaluative = maxMark >= 6 && isEvaluativeQuestion(title);
+          const rawAo3 = Number(q.tariff?.ao3 ?? (evaluative ? 2 : 0));
+          const ao3 = evaluative ? Math.min(maxMark, Math.max(1, rawAo3 || 2)) : 0;
+          const remaining = Math.max(0, maxMark - ao3);
+          const rawAo1 = Number(q.tariff?.ao1 ?? Math.ceil(remaining * 0.45));
+          const ao1 = Math.min(remaining, Math.max(0, Math.round(rawAo1)));
+          const ao2 = Math.max(0, remaining - ao1);
+          return {
+            id: `q_${Date.now()}_${idx}`,
+            number: String(q.number || `1(${String.fromCharCode(97 + idx)})`),
+            title,
+            maxMark,
+            category: q.category || (evaluative ? "essay_evaluative" : "short_answer"),
+            tariff: { ao1, ao2, ao3 },
+            hasDiagramRequirement: Boolean(
+              q.hasDiagramRequirement ??
+                /diagram|curve|graph|shift|ad\/as|equilibrium/i.test(title),
             ),
-            ao2: Number(
-              q.tariff?.ao2 ??
-                (Number(q.maxMark || 4) >= 6 ? 2 : Math.floor((q.maxMark || 4) * 0.5)),
-            ),
-            ao3: Number(q.tariff?.ao3 ?? (Number(q.maxMark || 4) >= 6 ? 2 : 0)),
-          },
-          hasDiagramRequirement: Boolean(
-            q.hasDiagramRequirement ??
-              /diagram|curve|graph|shift|ad\/as|equilibrium/i.test(q.title || ""),
-          ),
-          rubricLevels: Array.isArray(q.rubricLevels) ? q.rubricLevels : undefined,
-          indicativePoints: Array.isArray(q.indicativePoints) ? q.indicativePoints : undefined,
-          calculationGuidance: q.calculationGuidance || undefined,
-          markingGuide: String(q.markingGuide || "Mark according to Cambridge 9708 standards."),
-          extractLinkageExpected: Boolean(q.extractLinkageExpected ?? true),
-          syllabusTopic: q.syllabusTopic || "Cambridge 9708 Data Response",
-        }))
+            rubricLevels: Array.isArray(q.rubricLevels) ? q.rubricLevels : undefined,
+            indicativePoints: Array.isArray(q.indicativePoints) ? q.indicativePoints : undefined,
+            calculationGuidance: q.calculationGuidance || undefined,
+            markingGuide: String(q.markingGuide || "Mark according to Cambridge 9708 standards."),
+            extractLinkageExpected: Boolean(q.extractLinkageExpected ?? true),
+            syllabusTopic: q.syllabusTopic || "Cambridge 9708 Data Response",
+          };
+        })
       : [];
 
     const totalMarks =

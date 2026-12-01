@@ -46,7 +46,7 @@ describe("GradedReviewWorkspace", () => {
     audited: true,
   };
 
-  it("defaults to showing only the examiner report without inline Pass 4 feedback", () => {
+  it("defaults to showing only the examiner report without inline script annotations", () => {
     const html = renderToStaticMarkup(
       <GradedReviewWorkspace
         grading={grading}

@@ -21,11 +21,14 @@ import {
   renderAo3Descriptors,
   type AoSplit,
 } from "./config";
+import type { AntiFluencyAudit } from "./anti-fluency.server";
 import type { BlankSlateReconstruction } from "./blank-slate.server";
 import { formatBlankSlateSummary } from "./blank-slate.server";
+import type { CreditLedgerResult } from "./credit-ledger.server";
 import type { DecomposedAoAudit } from "./decomposed-ao.server";
 import { extractFirstJsonObject } from "./json";
 import { callOrthogonalFamily, type OrthogonalFamily } from "./multi-family-pool.server";
+import type { RubricAuditResult } from "./rubric-auditor.server";
 import {
   normaliseGrading,
   type ComparativeJudgementResult,
@@ -66,9 +69,14 @@ export async function runPrincipalJudge(options: {
   split: AoSplit;
   prosecutorGrading: Grading;
   defenceGrading: Grading;
+  thirdPanelGrading?: Grading | null;
   blankSlate: BlankSlateReconstruction | null;
   decomposed: DecomposedAoAudit | null;
+  rubric?: RubricAuditResult | null;
+  creditLedger?: CreditLedgerResult | null;
+  antiFluency?: AntiFluencyAudit | null;
   comparative: ComparativeJudgementResult | null;
+  questionContractBlock?: string;
   markSchemeContext?: string;
   neuroSymbolicSummary?: string;
   family?: OrthogonalFamily;
@@ -82,9 +90,14 @@ export async function runPrincipalJudge(options: {
     split,
     prosecutorGrading,
     defenceGrading,
+    thirdPanelGrading = null,
     blankSlate,
     decomposed,
+    rubric = null,
+    creditLedger = null,
+    antiFluency = null,
     comparative,
+    questionContractBlock,
     markSchemeContext,
     neuroSymbolicSummary,
     family = "nvidia_ultra_550b",
@@ -93,8 +106,8 @@ export async function runPrincipalJudge(options: {
   } = options;
 
   const trimmedEssay =
-    essayText.length > 13000
-      ? `${essayText.slice(0, 8200)}\n[...middle...]\n${essayText.slice(-4300)}`
+    essayText.length > 14000
+      ? `${essayText.slice(0, 8800)}\n[...middle...]\n${essayText.slice(-4600)}`
       : essayText;
 
   const blankSlateBlock = formatBlankSlateSummary(blankSlate, question);
@@ -108,10 +121,28 @@ export async function runPrincipalJudge(options: {
   const decompBlock = decomposed
     ? `DECOMPOSED BLIND MICRO-EXAMINERS: ${decomposed.decomposedTotal}/${maxMark} (AO1=${decomposed.ao1Awarded}, AO2=${decomposed.ao2Awarded}, AO3=${decomposed.ao3Awarded}; onFocus=${Math.round(decomposed.onFocusRatio * 100)}%, wrongDirParas=${decomposed.wrongDirectionParagraphs}, developedFrameworks=${decomposed.developedFrameworkCount}) | Note: ${decomposed.offFocusNote || "none"} | AO3: ${decomposed.ao3Rationale}`
     : "";
+  const rubricBlock = rubric
+    ? `DYNAMIC RUBRIC COVERAGE AUDITOR: ${rubric.rubricEstimatedMark}/${maxMark} | Covered ${rubric.coveredComponentsCount}/${rubric.requiredComponentsCount} components (developed: ${rubric.developedComponentsCount}) | Chains=${rubric.chainQuality} | AO3=${rubric.ao3Verdict} | UnreferencedDiagram=${rubric.unreferencedDiagram} | OffFocusParas=${rubric.offFocusParagraphs} | Note: ${rubric.rationale}`
+    : "";
+  const ledgerBlock = creditLedger
+    ? `PARAGRAPH-BY-PARAGRAPH CREDIT LEDGER (${creditLedger.ledgerTotal}/${maxMark} · AO1=${creditLedger.ledgerAo1}, AO2=${creditLedger.ledgerAo2}, AO3=${creditLedger.ledgerAo3}; offFocus=${creditLedger.offFocusParagraphs}, developed=${creditLedger.developedParagraphs}):\n` +
+      creditLedger.entries
+        .map(
+          (e) =>
+            `  - P${e.index + 1}: AO1=${e.ao1Credit}, AO2=${e.ao2Credit}, AO3=${e.ao3Credit}${e.offFocusOrInverted ? " [OFF-FOCUS/INVERTED]" : ""} — ${e.reason}`,
+        )
+        .join("\n")
+    : "";
+  const antiFluencyBlock = antiFluency
+    ? `DE-STYLED ANTI-FLUENCY & GAP AUDIT: Stripped substance=${antiFluency.strippedMark}/${maxMark} | TopBandJustified=${antiFluency.topBandJustified} | CoreBarrier=${antiFluency.missingCoreBarrier} | Note: ${antiFluency.gapNote}`
+    : "";
+  const thirdPanelBlock = thirdPanelGrading
+    ? `INDEPENDENT 3RD PANEL BRIEF (${thirdPanelGrading.total_mark}/${maxMark} · AO1=${thirdPanelGrading.ao_breakdown.knowledge.awarded}, AO2=${thirdPanelGrading.ao_breakdown.analysis.awarded}, AO3=${thirdPanelGrading.ao_breakdown.evaluation.awarded}): ${thirdPanelGrading.examiner_summary}`
+    : "";
 
   const systemPrompt = `You are the Senior Principal Judge for Cambridge International 9708 Economics (${maxMark}m: AO1=${split.ao1_marks}, AO2=${split.ao2_marks}, AO3=${split.ao3_marks}).
 
-You have just heard an adversarial trial between the **Prosecutor** (strictest deductions) and the **Defence Attorney** (strongest positive marking), plus a **Blank-Slate Blind Reconstruction** (extracted WITHOUT seeing the question so unstated logic is exposed).
+You have just heard an adversarial trial between the **Prosecutor** (strictest deductions) and the **Defence Attorney** (strongest positive marking), supported by a **Blank-Slate Blind Reconstruction**, **Decomposed AO Micro-Examiners**, **Dynamic Rubric Auditor**, **Paragraph Credit Ledger**, **Anti-Fluency Substance Verifier**, and **Comparative / Question-Twin Ruler**.
 
 ${buildPaperScopeDirective(maxMark)}
 
@@ -119,15 +150,19 @@ ${buildAoEvaluationDirective(maxMark, split)}
 
 ${renderAo3Descriptors(maxMark, split.ao3_marks)}
 
+${questionContractBlock ? `${questionContractBlock}\n` : ""}
 YOUR JUDICIAL MANDATE:
 1. Verify EVERY Prosecutor allegation and EVERY Defence claim directly against the verbatim student essay below. NEVER claim "the student argued X" or overturn a Prosecutor inverted-mechanism allegation unless you quote the exact verbatim sentence from STUDENT ESSAY proving the student actually wrote X.
-2. RULE ON THE BLANK-SLATE TEST: Look at what the blind extractor reconstructed WITHOUT seeing the question. If the blind extractor could not reconstruct the required causal chain or reconstructed the wrong policy direction, the Prosecutor wins on AO2 — do NOT auto-complete missing student logic!
-3. OVERTURN FALSE PEDANTRY: If the Prosecutor deducted for essay length on a concise accurate timed script, for "government uses monetary policy", or for an unrequested diagram, rule for the Defence and restore full Level 3 marks.
+2. RULE ON THE BLANK-SLATE & ANTI-FLUENCY EVIDENCE: Look at what the blind extractor reconstructed WITHOUT seeing the question and what survived de-styling. If the essay has fluent-sounding prose that skips causal links or uses the wrong policy direction, the Prosecutor wins on AO2 — do NOT auto-complete missing student logic!
+3. OVERTURN FALSE PEDANTRY: If the Prosecutor deducted for essay length on a concise accurate timed script, for "government uses monetary policy", or for an unrequested diagram, rule for the Defence and restore full Level 3 marks. Do NOT under-mark genuinely strong Top-Band scripts!
 4. ENFORCE CAMBRIDGE DISCRIMINATION:
    - Substantial opposite-policy off-focus pages or systematic directional inversions -> Level 1 AO2.
-   - Descriptive assertions / breadth-listing without step-by-step models (especially if Blank-Slate found <= 2 complete chains), missing simultaneous-shift synthesis, or one-sided "best method" essays -> Level 2 (<= 12/20, <= 8/12), NEVER Level 3.
-   - Genuine step-by-step mechanisms + contextual weighing + justified verdict -> Level 3 Top Band.
-5. CLEAN CAMBRIDGE PROSE: Zero asterisks (*), zero [S#] codes, zero score fractions in prose, zero LaTeX/dollar signs. Quotes must be verbatim from the essay.
+   - Descriptive assertions / breadth-listing without step-by-step models, missing simultaneous-shift synthesis, or one-sided "best method" essays -> Level 2 (<= 12/20, <= 8/12), NEVER Level 3.
+   - Genuine step-by-step mechanisms + contextual weighing + justified verdict -> Level 3 Top Band (15-19/20, 10-12/12, 7-8/8).
+5. HIGH-PRECISION DIAGNOSTIC FEEDBACK:
+   - Quote exact verbatim phrases from the student essay in "strengths" AND "weaknesses".
+   - Diagnose EVERY verified economic error, missing link, one-sidedness gap, or weak evaluation move explicitly in "weaknesses" and give a concrete rewrite instruction in "actionable_feedback" (what exact mechanism, diagram label, or weighing criterion to write next).
+   - Zero repetition across sections. Zero asterisks (*), zero [S#] codes, zero score fractions in prose, zero LaTeX/dollar signs.
 
 ${markSchemeContext ? `MARK SCHEME GROUNDING:\n${markSchemeContext.slice(0, 1400)}\n` : ""}
 ${neuroSymbolicSummary ? `${neuroSymbolicSummary}\n` : ""}
@@ -141,15 +176,15 @@ Return ONLY valid JSON:
     "error_evidence_quotes": ["<verbatim quote if error proven, else []>"]
   },
   "ao_breakdown": {
-    "knowledge":  { "awarded": <int 0..${split.ao1_marks}>, "out_of": ${split.ao1_marks}, "comment": "<1-2 sentences>" },
-    "analysis":   { "awarded": <int 0..${split.ao2_marks}>, "out_of": ${split.ao2_marks}, "comment": "<1-2 sentences>" },
-    "evaluation": { "awarded": <int 0..${split.ao3_marks}>, "out_of": ${split.ao3_marks}, "comment": "<1-2 sentences>" }
+    "knowledge":  { "awarded": <int 0..${split.ao1_marks}>, "out_of": ${split.ao1_marks}, "comment": "<1-2 concrete sentences referencing essay>" },
+    "analysis":   { "awarded": <int 0..${split.ao2_marks}>, "out_of": ${split.ao2_marks}, "comment": "<1-2 concrete sentences referencing essay>" },
+    "evaluation": { "awarded": <int 0..${split.ao3_marks}>, "out_of": ${split.ao3_marks}, "comment": "<1-2 concrete sentences referencing essay>" }
   },
   "total_mark": <int 0..${maxMark}>,
   "band": "<Top Band | Upper Middle Band | Lower Middle Band | Bottom Band>",
-  "examiner_summary": "<2-3 concise sentences explaining the judicial verdict>",
-  "strengths": ["<distinct strength 1>", "<distinct strength 2>"],
-  "weaknesses": ["<distinct weakness 1>", "<distinct weakness 2>"],
+  "examiner_summary": "<2-3 concise sentences explaining the judicial verdict and band>",
+  "strengths": ["<distinct verbatim-grounded strength 1>", "<distinct strength 2>", "<strength 3 if earned>"],
+  "weaknesses": ["<distinct verbatim-grounded weakness 1>", "<distinct weakness 2>", "<weakness 3 if present>"],
   "missing_elements": {
     "definitions": [],
     "analysis": [],
@@ -157,34 +192,43 @@ Return ONLY valid JSON:
     "examples": [],
     "diagrams": []
   },
-  "actionable_feedback": ["<concrete rewrite step 1>", "<concrete rewrite step 2>"],
+  "actionable_feedback": ["<concrete rewrite step 1>", "<concrete rewrite step 2>", "<concrete rewrite step 3>"],
   "suggested_resources": ["<exact Cambridge 9708 chapter 1>", "<exact Cambridge 9708 chapter 2>"],
   "suggested_practice": ["<topic practice task 1>", "<topic practice task 2>"],
   "confidence": <number 0.5..0.98>
 }`;
 
+  const prosecutorErrorQuotes =
+    prosecutorGrading.mechanism_validation?.error_evidence_quotes?.join(" ; ") || "none";
+
   const userPrompt = [
     `EXAM QUESTION (${maxMark} marks):\n"""\n${question}\n"""`,
     `STUDENT ESSAY:\n"""\n${trimmedEssay}\n"""`,
     blankSlateBlock,
-    `PROSECUTOR BRIEF (${prosecutorGrading.total_mark}/${maxMark} · AO1=${prosecutorGrading.ao_breakdown.knowledge.awarded}, AO2=${prosecutorGrading.ao_breakdown.analysis.awarded}, AO3=${prosecutorGrading.ao_breakdown.evaluation.awarded}):\n- Summary: ${prosecutorGrading.examiner_summary}\n- Alleged Weaknesses: ${prosecutorGrading.weaknesses.join(" | ") || "none"}\n- Error Quotes: ${(prosecutorGrading as any).mechanism_validation?.error_evidence_quotes?.join(" ; ") || "none"}`,
+    `PROSECUTOR BRIEF (${prosecutorGrading.total_mark}/${maxMark} · AO1=${prosecutorGrading.ao_breakdown.knowledge.awarded}, AO2=${prosecutorGrading.ao_breakdown.analysis.awarded}, AO3=${prosecutorGrading.ao_breakdown.evaluation.awarded}):\n- Summary: ${prosecutorGrading.examiner_summary}\n- Alleged Weaknesses: ${prosecutorGrading.weaknesses.join(" | ") || "none"}\n- Verbatim Error Quotes: ${prosecutorErrorQuotes}`,
     `DEFENCE BRIEF (${defenceGrading.total_mark}/${maxMark} · AO1=${defenceGrading.ao_breakdown.knowledge.awarded}, AO2=${defenceGrading.ao_breakdown.analysis.awarded}, AO3=${defenceGrading.ao_breakdown.evaluation.awarded}):\n- Summary: ${defenceGrading.examiner_summary}\n- Defended Strengths: ${defenceGrading.strengths.join(" | ") || "none"}`,
+    thirdPanelBlock,
     decompBlock,
+    rubricBlock,
+    ledgerBlock,
+    antiFluencyBlock,
     compBlock,
   ]
     .filter(Boolean)
     .join("\n\n");
+
+  const judgeTimeoutMs = family === "nvidia_ultra_550b" ? 48000 : 32000;
 
   try {
     const res = await callOrthogonalFamily({
       family,
       temperature: 0.0,
       json: true,
-      maxCompletionTokens: 2800,
-      timeoutMs: 22000,
+      maxCompletionTokens: 3200,
+      timeoutMs: judgeTimeoutMs,
       keyOffset,
       userId,
-      feature: "v9_principal_judge",
+      feature: "v10_principal_judge",
       messages: [
         { role: "system", content: systemPrompt },
         { role: "user", content: userPrompt },

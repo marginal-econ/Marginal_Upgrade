@@ -45,11 +45,15 @@ function applyAiGatewayMode(
   mode: AiGatewayMode,
   activeProvider?: ProviderConfig | null,
 ): ChatOptions {
-  // Essay grading and EconGPT require full-quality explanations + custom diagram specs
-  if (options.feature?.startsWith("grade_essay") || options.feature === "examiner_grade") {
+  // Essay grading, Data Response marking, and EconGPT require full-quality reasoning + complete JSON
+  if (
+    options.feature?.startsWith("grade_essay") ||
+    options.feature === "examiner_grade" ||
+    options.feature === "data_response_grade"
+  ) {
     return {
       ...options,
-      maxCompletionTokens: Math.max(options.maxCompletionTokens ?? 8192, 8192),
+      maxCompletionTokens: Math.max(options.maxCompletionTokens ?? 8192, 4096),
     };
   }
   if (options.feature === "econ_gpt_chat" || options.feature === "econ_gpt_chat_fallback") {

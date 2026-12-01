@@ -169,7 +169,7 @@ const CAMBRIDGE_ECONOMIC_LAWS: EconomicLawRule[] = [
     law: "With a subsidy, price-inelastic demand causes a LARGER fall in price so consumers capture the greater share of the subsidy",
     severity: "moderate",
     violationPattern:
-      /\b(?:demand\s+is\s+(?:relatively\s+|price\s+)?inelastic|inelastic\s+(?:price\s+)?demand|this\s+inelastic\s+demand|less\s+responsive\s+to\s+(?:the\s+)?fall\s+in\s+price)\b[^.!?]{0,160}\b(?:price\s+(?:decreases?|falls?|drops?|reduces?)\s+(?:by\s+)?(?:only\s+)?(?:a\s+)?(?:very\s+)?small(?:er)?\s+amount|(?:only\s+)?(?:a\s+)?(?:very\s+)?small(?:er)?\s+fall\s+in\s+(?:the\s+)?(?:market\s+)?price|producers?\s+(?:retain|receive|capture|get|gain)\s+(?:a\s+|the\s+)?(?:(?:overwhelming\s+)?majority|most|larger|greater|higher|bigger)\s+(?:of\s+the\s+subsidy|proportion|share|benefit)|subsid(?:y|ies)\s+(?:causes?\s+subsidies\s+to\s+)?benefit\s+(?:firms|producers?)\s+more)\b/i,
+      /\b(?:demand\s+is\s+(?:relatively\s+|price\s+)?inelastic|inelastic\s+(?:price\s+)?demand|this\s+inelastic\s+demand|less\s+responsive\s+to\s+(?:the\s+)?fall\s+in\s+price)\b[^.!?]{0,175}\b(?:price\s+(?:decreases?|falls?|drops?|reduces?)\s+(?:by\s+)?(?:only\s+)?(?:a\s+)?(?:very\s+)?small(?:er)?\s+amount|(?:only\s+)?(?:a\s+)?(?:very\s+)?small(?:er)?\s+fall\s+in\s+(?:the\s+)?(?:market\s+)?price|producers?\s+(?:retain|receive|capture|get|gain|keep|pocket)\s+(?:a\s+|the\s+)?(?:(?:overwhelming\s+)?majority|almost\s+all|most|larger|greater|higher|bigger)\s+(?:of\s+the\s+subsidy|proportion|share|benefit)|consumers?\s+(?:get|receive|gain|capture)\s+(?:almost\s+none|very\s+little|little|less\s+of\s+the\s+subsidy)|subsid(?:y|ies)\s+(?:causes?\s+subsidies\s+to\s+)?benefit\s+(?:firms|producers?)\s+more)\b/i,
     guardPattern:
       /\b(tax(?:es|ation)?|supply\s+is\s+(?:relatively\s+|more\s+)?inelastic|consumers?\s+(?:receive|capture|gain)\s+(?:a\s+|the\s+)?(?:larger|greater|majority|most))\b/i,
     explanation:
@@ -180,7 +180,7 @@ const CAMBRIDGE_ECONOMIC_LAWS: EconomicLawRule[] = [
     law: "With a subsidy, price-elastic demand causes a SMALLER fall in price so producers retain the greater share of the subsidy",
     severity: "moderate",
     violationPattern:
-      /\b(?:demand\s+is\s+(?:relatively\s+|price\s+)?elastic|elastic\s+(?:price\s+)?demand)\b[^.!?]{0,120}\b(?:(?:larger|greater|bigger)\s+fall\s+in\s+(?:the\s+)?(?:market\s+)?price|consumers?\s+(?:receive|capture|get|gain)\s+(?:a\s+)?(?:greater|larger|higher)\s+(?:proportion|share)\s+of\s+the\s+subsidy)\b/i,
+      /\b(?:demand\s+is\s+(?:relatively\s+|price\s+)?elastic|elastic\s+(?:price\s+)?demand)\b[^.!?]{0,145}\b(?:(?:larger|greater|bigger|massive(?:ly)?)\s+fall\s+in\s+(?:the\s+)?(?:market\s+)?price|price\s+falls?\s+(?:massively|steeply|sharply|dramatically)|consumers?\s+(?:benefit\s+(?:much\s+)?more|receive|capture|get|gain)\s+(?:than\s+producers|(?:a\s+)?(?:greater|larger|higher)\s+(?:proportion|share)\s+of\s+the\s+subsidy))\b/i,
     guardPattern:
       /\b(tax(?:es|ation)?|supply\s+is\s+(?:relatively\s+|more\s+)?inelastic|smaller\s+fall|producers?\s+(?:retain|receive|capture)\s+(?:a\s+)?(?:larger|greater))\b/i,
     explanation:
@@ -228,6 +228,56 @@ const CAMBRIDGE_ECONOMIC_LAWS: EconomicLawRule[] = [
       /\b(merit\s+good|not\s+(?:a\s+)?public\s+good|unlike\s+public|private\s+good|quasi)\b/i,
     explanation:
       "AO1 classification error: education and healthcare are rivalrous and excludable merit goods, not non-rival/non-excludable public goods.",
+  },
+  {
+    id: "NEG_EXT_PROD_MSC_INVERTED",
+    law: "Negative externalities of production imply marginal social cost exceeds marginal private cost (MSC > MPC)",
+    severity: "fatal",
+    violationPattern:
+      /\bnegative\s+externalit(?:y|ies)\s+(?:of|in)\s+production\b[^.!?]{0,120}\b(?:(?:msc|marginal\s+social\s+cost)\s*(?:<|is\s+(?:less|lower)\s+than|is\s+below|lower\s+than)\s*(?:mpc|marginal\s+private\s+cost)|(?:mpc|marginal\s+private\s+cost)\s*(?:>|exceeds?|is\s+(?:greater|higher)\s+than)\s*(?:msc|marginal\s+social\s+cost))\b/i,
+    guardPattern: /\b(positive\s+externalit|not\s+less|subsid)\b/i,
+    explanation:
+      "Inverted externality relation: negative production externalities create external costs so MSC > MPC (leading to market overproduction), not MSC < MPC.",
+  },
+  {
+    id: "DEMERIT_MSB_MPB_INVERTED",
+    law: "Demerit goods / negative consumption externalities imply MSB < MPB (overconsumed in a free market)",
+    severity: "fatal",
+    violationPattern:
+      /\b(?:demerit\s+goods?|negative\s+externalit(?:y|ies)\s+(?:of|in)\s+consumption)\b[^.!?]{0,120}\b(?:(?:msb|marginal\s+social\s+benefit)\s*(?:>|exceeds?|is\s+(?:greater|higher)\s+than|higher\s+than)\s*(?:mpb|marginal\s+private\s+benefit)|(?:mpb|marginal\s+private\s+benefit)\s*(?:<|is\s+(?:less|lower)\s+than)\s*(?:msb|marginal\s+social\s+benefit)|underconsum(?:ed|ption)\s+in\s+(?:a|the)\s+free\s+market)\b/i,
+    guardPattern: /\b(merit\s+good|positive\s+externalit|not\s+greater)\b/i,
+    explanation:
+      "Inverted demerit good relation: demerit goods are overconsumed in a free market because MSB < MPB (due to information failure and/or negative consumption externalities).",
+  },
+  {
+    id: "XED_SUBSTITUTE_COMPLEMENT_INVERTED",
+    law: "Substitutes have positive XED (> 0) and complements have negative XED (< 0)",
+    severity: "fatal",
+    violationPattern:
+      /\b(?:substitutes?\b[^.!?]{0,85}\b(?:negative\s+(?:xed|cross(?:[- ]?price)?\s+elasticity(?:\s+of\s+demand)?)|xed\s*(?:<|is\s+less\s+than)\s*0)|complements?\b[^.!?]{0,85}\b(?:positive\s+(?:xed|cross(?:[- ]?price)?\s+elasticity(?:\s+of\s+demand)?)|xed\s*(?:>|is\s+greater\s+than)\s*0))\b/i,
+    guardPattern: /\b(not\s+negative|not\s+positive|unlike)\b/i,
+    explanation:
+      "Inverted XED sign: substitutes always have a POSITIVE cross-elasticity of demand (XED > 0), while complements always have a NEGATIVE XED (XED < 0).",
+  },
+  {
+    id: "DEFLATION_DISINFLATION_CONFLATION",
+    law: "Disinflation is a falling rate of inflation (prices still rising more slowly); deflation is a fall in the general price level (negative inflation)",
+    severity: "moderate",
+    violationPattern:
+      /\b(?:disinflation\s+(?:is|means|refers\s+to)\s+(?:a\s+)?(?:sustained\s+)?(?:fall|decrease|drop)\s+in\s+the\s+(?:general\s+)?price\s+level|deflation\s+(?:is|means|refers\s+to)\s+(?:when\s+)?(?:the\s+rate\s+of\s+)?inflation\s+is\s+(?:falling|slowing|decreasing)\s+while\s+(?:the\s+(?:general\s+)?price\s+level|prices)\s+(?:is|are)\s+still\s+rising)\b/i,
+    guardPattern: /\b(not\s+a\s+fall\s+in\s+the\s+price\s+level|unlike\s+deflation|whereas\s+disinflation)\b/i,
+    explanation:
+      "AO1 definition slip: disinflation is a slowdown in the rate of inflation (general price level still rising, just more slowly); a sustained fall in the general price level is deflation.",
+  },
+  {
+    id: "SUPPLY_SIDE_LRAS_INVERTED",
+    law: "Effective supply-side policies expand productive capacity and shift LRAS to the right",
+    severity: "fatal",
+    violationPattern:
+      /\bsupply[- ]side\s+polic(?:y|ies)\b[^.!?]{0,95}\b(?:shifts?\s+(?:lras|long[- ]run\s+aggregate\s+supply)\s+(?:to\s+the\s+)?left|reduces?\s+productive\s+(?:capacity|potential))\b/i,
+    guardPattern: /\b(fail|ineffective|does\s+not\s+shift|cut(?:ting)?\s+education|lack\s+of)\b/i,
+    explanation:
+      "Inverted supply-side mechanism: supply-side policies aim to improve productivity and productive capacity, shifting LRAS to the RIGHT (not left).",
   },
 ];
 

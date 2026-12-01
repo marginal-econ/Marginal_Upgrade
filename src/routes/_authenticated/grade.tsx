@@ -1433,7 +1433,7 @@ function GradePage() {
                     isDocDragging && "ring-2 ring-primary border-primary shadow-xl shadow-primary/20",
                   )}
                 >
-                  {/* Drafting-only Letterhead, Quick-Start, Question Editor & Diagram Studio (hidden during Pass 4 review to keep page concise) */}
+                  {/* Drafting-only Letterhead, Quick-Start, Question Editor & Diagram Studio (hidden during graded review to keep page concise) */}
                   {(!result || isEditingAfterGrade) && (
                     <>
                   {/* Cambridge International Examination Letterhead */}
@@ -1999,7 +1999,7 @@ function GradePage() {
                     )}
                   </div>
 
-                  {/* Visual Embedded Diagram Figure Cards in Candidate Script (shown while drafting/editing; in Pass 4 review diagrams are inline with 1-click Inspect) */}
+                  {/* Visual Embedded Diagram Figure Cards in Candidate Script (shown while drafting/editing; in graded review diagrams appear in the script pane with 1-click Inspect) */}
                   {inTextDiagrams.matches.length > 0 && (!result || isEditingAfterGrade) && (
                     <div className="space-y-4 pt-4 border-t border-border/60">
                       <div className="flex items-center justify-between">

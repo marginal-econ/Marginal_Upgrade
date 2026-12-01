@@ -109,10 +109,10 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
       ? (preparedEssayText.includes(combinedDiagramRef) ? preparedEssayText : `${preparedEssayText}\n\n${combinedDiagramRef}`)
       : preparedEssayText;
 
-    const isBudgetTier =
-      !sub.isAdmin &&
-      !sub.isTeacher &&
-      (sub.tier === "free" || sub.tier === "foundation" || sub.tier === "scholar_plus");
+    // Production release currently routes all essay gradings to V10-Lite
+    // (V10-Frontier / Max models are saved locally on feat/v10-full-upgrade-saved, held back for later release).
+    const isLiteTier = true;
+    const pipelineTier: "lite" | "frontier" = "lite";
 
     let outcome;
     try {
@@ -124,7 +124,8 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
         essayType: data.essayType,
         auditPass: data.auditPass,
         markSchemeImageDataUrls: data.markSchemeImageDataUrls,
-        isBudgetTier,
+        pipelineTier,
+        isBudgetTier: isLiteTier,
         userId,
         skipSyllabusPreflight: true,
       });
@@ -141,19 +142,20 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
         essayText: data.essayText,
         maxMark: data.maxMark,
         diagramReference: data.diagramReference ?? null,
+        pipelineTier,
         failedAt: new Date().toISOString(),
       });
       await supabaseAdmin.from("ai_usage_log").insert({
         user_id: userId,
         feature: "grade_essay_failed",
-        model: "google/gemini-3.8-flash",
+        model: `marginal-v10-${pipelineTier}`,
         ok: false,
         error_message: failurePayload,
       });
       await supabaseAdmin.from("ai_usage_log").insert({
         user_id: userId,
         feature: "grade_essay",
-        model: "google/gemini-3.8-flash",
+        model: `marginal-v10-${pipelineTier}`,
         ok: false,
         error_message: error instanceof Error ? error.message : "Unknown error",
       });
@@ -224,7 +226,7 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
     await supabaseAdmin.from("ai_usage_log").insert({
       user_id: userId,
       feature: "grade_essay",
-      model: outcome.model || "google/gemini-3.8-flash",
+      model: outcome.model || `marginal-v10-${pipelineTier}`,
       prompt_tokens: outcome.promptTokens,
       completion_tokens: outcome.completionTokens,
       latency_ms: outcome.latencyMs,

@@ -75,12 +75,16 @@ async function getPdfJs() {
 function parseArgs() {
   const args = process.argv.slice(2);
   const options = {
-    years: [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025],
+    years: [
+      2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024,
+      2025, 2026,
+    ],
     types: "all" as "mcq" | "essay" | "all",
-    variants: ["12", "22", "11", "21", "13", "23", "32", "42"],
-    limit: 100,
+    variants: ["11", "12", "13", "31", "32", "33", "21", "22", "23", "41", "42", "43"],
+    limit: 500,
     dryRun: false,
     verbose: false,
+    skipExisting: false,
   };
 
   for (let i = 0; i < args.length; i++) {
@@ -89,8 +93,10 @@ function parseArgs() {
       options.dryRun = true;
     } else if (arg === "--verbose") {
       options.verbose = true;
+    } else if (arg === "--skip-existing") {
+      options.skipExisting = true;
     } else if (arg === "--limit" && args[i + 1]) {
-      options.limit = parseInt(args[++i], 10) || 10;
+      options.limit = parseInt(args[++i], 10) || 100;
     } else if (arg === "--types" && args[i + 1]) {
       options.types = args[++i] as "mcq" | "essay" | "all";
     } else if (arg === "--years" && args[i + 1]) {
@@ -214,24 +220,39 @@ async function extractTextFromPdfBuffer(pdfjs: any, buf: Buffer): Promise<string
   return fullText;
 }
 
-// Deterministic MCQ answer key parser (handles 2016-2019 2-col and 2020-2025 3-col tables)
+// Deterministic MCQ answer key parser (handles 2010–2026 Cambridge 9708 2-col, 3-col,
+// multi-letter "A or B", and "Question Discounted" / "Question removed" MS formats)
 function parseMcqAnswerKey(text: string): Record<string, "A" | "B" | "C" | "D"> {
   const answerKey: Record<string, "A" | "B" | "C" | "D"> = {};
-  
-  // Try universal format: question number (1-30) followed by answer letter (A-D)
-  const regex = /\b(\d{1,2})\s+([ABCD])\b/g;
-  let m: RegExpExecArray | null;
 
-  while ((m = regex.exec(text)) !== null) {
+  // Strip cover page / page headers that contain years or paper codes
+  const cleaned = text
+    .replace(/9708\/\d{2}/g, " ")
+    .replace(/\b20\d{2}\b/g, " ");
+
+  // 1. Multi-answer credit e.g. "14 A or B" / "14 A/B" -> credit primary letter
+  const multiRegex = /\b(\d{1,2})\s+([ABCD])\s*(?:or|\/)\s*[ABCD]\b/gi;
+  let m: RegExpExecArray | null;
+  while ((m = multiRegex.exec(cleaned)) !== null) {
+    const qNum = parseInt(m[1], 10);
+    if (qNum >= 1 && qNum <= 30 && !answerKey[String(qNum)]) {
+      answerKey[String(qNum)] = m[2].toUpperCase() as "A" | "B" | "C" | "D";
+    }
+  }
+
+  // 2. Universal format: question number (1-30) followed by answer letter (A-D)
+  const regex = /\b(\d{1,2})\s+([ABCD])\b/g;
+  while ((m = regex.exec(cleaned)) !== null) {
     const qNum = parseInt(m[1], 10);
     if (qNum >= 1 && qNum <= 30 && !answerKey[String(qNum)]) {
       answerKey[String(qNum)] = m[2] as "A" | "B" | "C" | "D";
     }
   }
 
-  // Handle questions retracted/removed by Cambridge (award standard credit)
-  const retractedRegex = /(\d{1,2})\s+Due to an issue with question\b/gi;
-  while ((m = retractedRegex.exec(text)) !== null) {
+  // 3. Handle questions discounted / retracted / removed by Cambridge (2024+ uses "Question Discounted")
+  const retractedRegex =
+    /\b(\d{1,2})\s+(?:Due to an issue with question|Question\s+(?:Discounted|removed|withdrawn)|Discounted|No\s+credit|All\s+(?:answers|candidates))\b/gi;
+  while ((m = retractedRegex.exec(cleaned)) !== null) {
     const qNum = parseInt(m[1], 10);
     if (qNum >= 1 && qNum <= 30 && !answerKey[String(qNum)]) {
       answerKey[String(qNum)] = "A";
@@ -396,12 +417,27 @@ async function runHarvester() {
 
   const seasons: Array<"m" | "s" | "w"> = ["s", "w", "m"];
 
+  // Preload existing MCQ keys for fast --skip-existing and duplicate prevention
+  const existingMcqKeys = new Set<string>();
+  if (options.types !== "essay") {
+    const { data: existingRows } = await supabase
+      .from("mcq_pdf_papers")
+      .select("id, exam_year, exam_series, title, qp_path");
+    for (const r of existingRows ?? []) {
+      const m = String(r.title || "").match(/Paper\s+(\d{2})/i);
+      if (r.exam_year && r.exam_series && m) {
+        existingMcqKeys.add(`${r.exam_year}|${r.exam_series}|${m[1]}`);
+      }
+    }
+    console.log(`Loaded ${existingMcqKeys.size} existing MCQ paper signatures from Supabase.`);
+  }
+
   for (const year of options.years) {
     const yy = String(year).slice(-2);
     for (const season of seasons) {
       for (const variant of options.variants) {
-        // Feb/March only uses variant 2 (12, 22, 32, 42)
-        if (season === "m" && !variant.endsWith("2")) continue;
+        // Feb/March only exists from 2016 onward and only uses variant 2 (12, 22, 32, 42)
+        if (season === "m" && (year < 2016 || !variant.endsWith("2"))) continue;
 
         const paperNum = parseInt(variant[0], 10);
         const level: "as" | "a2" = paperNum === 1 || paperNum === 2 ? "as" : "a2";
@@ -410,6 +446,11 @@ async function runHarvester() {
         // Filter based on requested types
         if (options.types === "mcq" && !isMcq) continue;
         if (options.types === "essay" && isMcq) continue;
+
+        const seriesName = getSeriesName(season);
+        if (options.skipExisting && isMcq && existingMcqKeys.has(`${year}|${seriesName}|${variant}`)) {
+          continue;
+        }
 
         const qpFileName = `9708_${season}${yy}_qp_${variant}.pdf`;
         const msFileName = `9708_${season}${yy}_ms_${variant}.pdf`;
@@ -437,6 +478,13 @@ async function runHarvester() {
   let mcqAddedCount = 0;
   let essaysAddedCount = 0;
 
+  const fetchWithFallback = async (primaryUrl: string, year: number, fileName: string): Promise<Buffer | null> => {
+    const primary = await fetchPdf(primaryUrl);
+    if (primary) return primary;
+    const mirrorUrl = `https://pastpapers.papacambridge.com/directories/CAIE/CAIE-pastpapers/upload/${fileName}`;
+    return fetchPdf(mirrorUrl);
+  };
+
   for (const item of candidates) {
     if (harvestedCount >= options.limit) {
       console.log(`\nReached batch limit of ${options.limit} papers. Finishing.`);
@@ -448,10 +496,10 @@ async function runHarvester() {
 
     console.log(`\n🔍 Checking: ${paperTitle} (${item.qpFileName})...`);
 
-    // Fetch QP and MS
+    // Fetch QP and MS (with fallback mirror)
     const [qpBuffer, msBuffer] = await Promise.all([
-      fetchPdf(item.qpUrl),
-      fetchPdf(item.msUrl),
+      fetchWithFallback(item.qpUrl, item.year, item.qpFileName),
+      fetchWithFallback(item.msUrl, item.year, item.msFileName),
     ]);
 
     if (!qpBuffer) {
@@ -501,14 +549,15 @@ async function runHarvester() {
         const qpPublicUrl = supabase.storage.from("mcq-papers").getPublicUrl(qpStoragePath).data.publicUrl;
         const msPublicUrl = supabase.storage.from("mcq-papers").getPublicUrl(msStoragePath).data.publicUrl;
 
-        // Upsert into mcq_pdf_papers
-        const { data: existing } = await supabase
+        // Upsert into mcq_pdf_papers (use .limit(5) instead of .maybeSingle() so duplicates never bypass check!)
+        const { data: existingList } = await supabase
           .from("mcq_pdf_papers")
           .select("id")
           .eq("exam_year", item.year)
           .eq("exam_series", seriesName)
           .ilike("title", `%Paper ${item.variant}%`)
-          .maybeSingle();
+          .limit(5);
+        const existing = existingList?.[0] ?? null;
 
         if (existing) {
           await supabase

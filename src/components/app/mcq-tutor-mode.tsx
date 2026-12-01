@@ -1505,7 +1505,7 @@ function ExaminerRepairCard({
 
       <CardContent className="p-3 space-y-2 text-xs">
         {formatted.concept ? (
-          <div className="text-[11px] font-semibold text-primary truncate pb-0.5">
+          <div className="text-[11px] font-semibold text-primary leading-snug pb-0.5">
             {formatted.concept}
           </div>
         ) : null}
@@ -1558,6 +1558,33 @@ function ExaminerRepairCard({
                 {formatted.line3.text}
               </p>
             </div>
+          ) : null}
+
+          {/* Expandable per-option A–D breakdown so the whole explanation is available cleanly */}
+          {formatted.optionNotes && Object.keys(formatted.optionNotes).length > 1 ? (
+            <details className="pt-1.5 border-t border-border/50">
+              <summary className="cursor-pointer text-[11px] font-semibold text-muted-foreground hover:text-foreground select-none">
+                Why other options are wrong (A–D)
+              </summary>
+              <div className="mt-1.5 space-y-1 text-[11px] text-muted-foreground">
+                {(["A", "B", "C", "D"] as const)
+                  .filter((opt) => formatted.optionNotes?.[opt])
+                  .map((opt) => (
+                    <p key={opt} className="leading-snug">
+                      <strong
+                        className={
+                          opt === correctAnswer
+                            ? "text-emerald-600 dark:text-emerald-400"
+                            : "text-foreground/80"
+                        }
+                      >
+                        {opt}:
+                      </strong>{" "}
+                      {formatted.optionNotes![opt]}
+                    </p>
+                  ))}
+              </div>
+            </details>
           ) : null}
         </div>
 

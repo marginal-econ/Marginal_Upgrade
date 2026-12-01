@@ -80,7 +80,7 @@ const NVIDIA_FAMILY_CONFIG: Record<
     defaultMaxOut: 4096,
     maxOutCap: 8192,
     supportsJsonMode: true,
-    defaultTimeoutMs: 75000,
+    defaultTimeoutMs: 22000,
   },
   nvidia_super_vl_120b: {
     model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -88,7 +88,7 @@ const NVIDIA_FAMILY_CONFIG: Record<
     defaultMaxOut: 3200,
     maxOutCap: 6144,
     supportsJsonMode: true,
-    defaultTimeoutMs: 55000,
+    defaultTimeoutMs: 22000,
   },
   nvidia_lightning_30b: {
     model: "nvidia/nemotron-3.5-lightning-30b-a3b",
@@ -96,7 +96,7 @@ const NVIDIA_FAMILY_CONFIG: Record<
     defaultMaxOut: 2400,
     maxOutCap: 4096,
     supportsJsonMode: true,
-    defaultTimeoutMs: 45000,
+    defaultTimeoutMs: 16000,
   },
 };
 
@@ -115,8 +115,8 @@ const GROQ_FAMILY_CONFIG: Record<
     model: "qwen/qwen3.8-27b",
     envKey: "GROQ_MODEL_SECONDARY",
     tpmLimit: 7600,
-    defaultMaxOut: 920,
-    maxOutCap: 920,
+    defaultMaxOut: 1800,
+    maxOutCap: 2400,
   },
   openai_20b: {
     model: "openai/gpt-oss-20b",
@@ -205,6 +205,7 @@ export function resetGroqCooldownsForTests(): void {
 export function isNvidiaPairCoolingDown(key: string, model: string, now = Date.now()): boolean {
   const tail = key.slice(-8);
   if ((nvidiaCooldownUntil.get(`${tail}:*`) ?? 0) > now) return true;
+  if ((nvidiaCooldownUntil.get(`*:${model}`) ?? 0) > now) return true;
   return (nvidiaCooldownUntil.get(`${tail}:${model}`) ?? 0) > now;
 }
 
@@ -222,7 +223,7 @@ export function markNvidiaCooldown(
     return "dead";
   }
   if (status === 404 || status === 410) {
-    nvidiaCooldownUntil.set(`${tail}:${model}`, now + 24 * 60 * 60 * 1000);
+    nvidiaCooldownUntil.set(`*:${model}`, now + 24 * 60 * 60 * 1000);
     return "dead";
   }
   if (status === 429) {
@@ -233,8 +234,15 @@ export function markNvidiaCooldown(
     nvidiaCooldownUntil.set(`${tail}:${model}`, now + waitMs);
     return "rpm";
   }
-  if (status >= 500 || status === 408) {
-    nvidiaCooldownUntil.set(`${tail}:${model}`, now + 6_000);
+  if (status === 408) {
+    // Endpoint-wide timeout circuit breaker: skip this stalled NVIDIA model across ALL keys
+    // for 3 minutes so Frontier fails over in 0ms to healthy 120B/30B/Groq models instead of hanging.
+    nvidiaCooldownUntil.set(`*:${model}`, now + 180_000);
+    nvidiaCooldownUntil.set(`${tail}:${model}`, now + 180_000);
+    return "transient";
+  }
+  if (status >= 500) {
+    nvidiaCooldownUntil.set(`${tail}:${model}`, now + 12_000);
   }
   return "transient";
 }
@@ -310,16 +318,20 @@ async function resolveNvidiaKeys(): Promise<string[]> {
 
   const keySet = new Set<string>(envKeys);
   try {
-    const chatProv = await getActiveProvider().catch(() => null);
-    if (chatProv && chatProv.provider === "nvidia") {
+    const chain = await getChatProviderChain().catch(() => []);
+    const activeProv = await getActiveProvider().catch(() => null);
+    const providers = activeProv ? [activeProv, ...chain] : chain;
+    for (const chatProv of providers) {
+      if (!chatProv || chatProv.provider !== "nvidia") continue;
       const candidates = [
         ...(chatProv.freeKeys ?? []),
         ...(chatProv.budgetPoolKeys ?? []),
         ...(chatProv.apiKeys ?? []),
+        chatProv.apiKey,
       ];
       for (const k of candidates) {
-        if (typeof k === "string" && k.startsWith("nvapi-") && k.length >= 20) {
-          keySet.add(k);
+        if (typeof k === "string" && k.trim().startsWith("nvapi-") && k.trim().length >= 20) {
+          keySet.add(k.trim());
         }
       }
     }
@@ -343,16 +355,20 @@ async function resolveFreeGroqKeys(): Promise<string[]> {
 
   const groqSet = new Set<string>(envKeys);
   try {
-    const chatProv = await getActiveProvider().catch(() => null);
-    if (chatProv && chatProv.provider === "groq") {
+    const chain = await getChatProviderChain().catch(() => []);
+    const activeProv = await getActiveProvider().catch(() => null);
+    const providers = activeProv ? [activeProv, ...chain] : chain;
+    for (const chatProv of providers) {
+      if (!chatProv || chatProv.provider !== "groq") continue;
       const candidates = [
         ...(chatProv.freeKeys ?? []),
         ...(chatProv.budgetPoolKeys ?? []),
         ...(chatProv.apiKeys ?? []),
+        chatProv.apiKey,
       ];
       for (const k of candidates) {
-        if (typeof k === "string" && k.startsWith("gsk_") && k.length >= 20) {
-          groqSet.add(k);
+        if (typeof k === "string" && k.trim().startsWith("gsk_") && k.trim().length >= 20) {
+          groqSet.add(k.trim());
         }
       }
     }
@@ -708,16 +724,15 @@ async function callNvidiaFamily(
         } catch (err: any) {
           clearTimeout(timeoutId);
           markNvidiaCooldown(key, resolvedModel, 408, String(err?.message || err));
-          if (fam === "nvidia_ultra_550b" && timeoutRetries < 1 && keys.length > 1) {
-            timeoutRetries += 1;
-            continue;
-          }
           break;
         }
       }
       if (retryWithoutStrictJson) continue;
+      if ((nvidiaCooldownUntil.get(`*:${resolvedModel}`) ?? 0) > Date.now()) {
+        break;
+      }
       if (sweep === 0 && skippedCoolingCount === keys.length) {
-        await new Promise((r) => setTimeout(r, 2500));
+        await new Promise((r) => setTimeout(r, 1500));
         continue;
       }
       break;

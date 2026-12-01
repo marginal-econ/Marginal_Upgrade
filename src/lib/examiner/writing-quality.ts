@@ -461,8 +461,8 @@ export function applyEightMarkEvaluationGuardrail(
 
   const hasEvaluationShortfall =
     missingEval.length > 0 ||
-    /unmet|incomplete|unsatisfied|missing|unsupported|partially|fail(ed|s)? to|superficial|weak|not fully|room for|could be further/i.test(evalComment) ||
-    /conclusion.*(missing|weak|unsupported|lacking|incomplete|unsatisfied)|evaluation.*(not fully|partially|lacking|unmet|incomplete)/i.test(weaknessesText);
+    /\b(unmet|incomplete|unsatisfied|missing|unsupported|fail(?:ed|s)?\s+to|superficial|weak\s+evaluation|lacks?\s+(?:a\s+)?(?:conclusion|judgement|judgment|evaluation|balance)|no\s+(?:conclusion|judgement|judgment|evaluation))\b/i.test(evalComment) ||
+    /conclusion.*(missing|weak|unsupported|lacking|incomplete|unsatisfied)|evaluation.*(not fully|partially|lacking|unmet|incomplete|missing|absent)/i.test(weaknessesText);
 
   // If evaluation shortfall detected, clamp AO3 to 1 and total to 7
   if (hasEvaluationShortfall) {
@@ -816,13 +816,25 @@ export function applyEconomicMechanicsGuardrail(
   const commentsText = `${grading.ao_breakdown.knowledge?.comment || ""} ${grading.ao_breakdown.analysis?.comment || ""}`.toLowerCase();
   const combinedFeedback = `${weaknessesText} ${summaryText} ${commentsText}`;
 
+  // Negation-safe sentence filtering: never let examiner praise like "no fundamental misconception"
+  // or "free of inverted mechanisms" falsely trigger a Level 1 economic mechanics ceiling!
+  const unnegatedSentences = combinedFeedback
+    .split(/(?<=[.!?])\s+/)
+    .filter(
+      (sent) =>
+        !/\b(no|zero|without|free\s+of|absence\s+of|avoids?|avoiding|neither|not)\b[^.!?]{0,45}\b(fundamental\s+misconception|fatal\s+economic\s+error|inverted\s+(?:definition|concept|transmission|mechanism)|broken\s+causal|reversed\s+cause|misconception)/i.test(
+          sent,
+        ),
+    )
+    .join(" ");
+
   // Only trigger if an explicit fatal economic misconception or inverted causal link was verified by the examiner
   const hasFatalMisconception =
-    /\b(fundamental misconception|fatal economic error|inverted definition|inverted concept|claims? that an? increase in supply (causes?|leads? to|results? in) (higher|rising) price)\b/i.test(combinedFeedback) ||
-    /\b(claims? that (a )?subsid(y|ies) shifts? demand|claims? that (a )?tax shifts? demand to the right)\b/i.test(combinedFeedback);
+    /\b(fundamental misconception|fatal economic error|inverted definition|inverted concept|claims? that an? increase in supply (causes?|leads? to|results? in) (higher|rising) price)\b/i.test(unnegatedSentences) ||
+    /\b(claims? that (a )?subsid(y|ies) shifts? demand|claims? that (a )?tax shifts? demand to the right)\b/i.test(unnegatedSentences);
 
   const hasInvertedCausalTransmission =
-    /\b(broken causal transmission|inverted transmission chain|reversed cause and effect|mechanism operates in reverse)\b/i.test(combinedFeedback);
+    /\b(broken causal transmission|inverted transmission chain|reversed cause and effect|mechanism operates in reverse)\b/i.test(unnegatedSentences);
 
   if (!hasFatalMisconception && !hasInvertedCausalTransmission) {
     return grading;

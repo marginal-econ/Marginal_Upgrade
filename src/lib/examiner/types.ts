@@ -71,6 +71,12 @@ export type ComparativeJudgementResult = {
   judgeModel: string;
 };
 
+export type MechanismValidation = {
+  core_mechanisms_sound: boolean;
+  fatal_misconceptions_found: boolean;
+  error_evidence_quotes: string[];
+};
+
 export type EnsemblePanelTelemetry = {
   families: string[];
   pass1Mark: number;
@@ -81,11 +87,15 @@ export type EnsemblePanelTelemetry = {
   interFamilySpread: number;
   conformalInterval: { low: number; high: number; coverage: number };
   pipelineVersion?: string;
+  pipelineTier?: "frontier" | "lite";
   prosecutorMark?: number | null;
   defenceMark?: number | null;
+  g3Mark?: number | null;
   judgeMark?: number | null;
   decomposedMark?: number | null;
   rubricMark?: number | null;
+  creditLedgerMark?: number | null;
+  antiFluencyMark?: number | null;
   blankSlateChains?: number | null;
   winningLevel?: "L0" | "L1" | "L2" | "L3";
   needsHumanReview?: boolean;
@@ -128,6 +138,8 @@ export type Grading = {
   ensemble_panel?: EnsemblePanelTelemetry;
   /** Marginal Engine V4 — Official RM-Assessor style margin stamps */
   rm_annotations?: RmAssessorAnnotation[];
+  /** Preserved mechanism validation (including verbatim Prosecutor error evidence quotes for V10 Judge) */
+  mechanism_validation?: MechanismValidation;
 };
 
 const EMPTY_MISSING: MissingElements = {
@@ -738,10 +750,10 @@ export function normaliseGrading(
       const incoherentCap = maxMark === 8 ? 0 : 1;
       if (evaluation.awarded > incoherentCap) evaluation.awarded = incoherentCap;
     } else if (maxMark >= 20) {
-      const hasMajorDirectionalError = /\bmajor\s+directional\s+error\b|\binvert(?:s|ed)\s+(?:the\s+)?(?:causal|transmission|interest\s+rate|tax)\s+(?:chain|mechanism)\b/i.test(fullDiagText);
+      const majorDirectionalError = hasMajorDirectionalError(fullDiagText);
       const hasGenericOrUnweightedEval = /\b(evaluation\s+is\s+(?:generic|superficial|unweighted|undeveloped)|unweighted\s+(?:evaluation|conclusion|list\s+of\s+factors)|generic\s+conclusion)\b/i.test(fullDiagText);
       const missesCoreRatioMechanism = /\b(does\s+not\s+(?:explicitly\s+)?explain\s+how\s+the\s+ratio\s+of\s+mes|fails?\s+to\s+(?:link|connect)\s+(?:total\s+)?market\s+(?:demand|size)\s+(?:to|with)\s+(?:mes|minimum\s+efficient\s+scale)|misses?\s+the\s+core\s+relationship)\b/i.test(fullDiagText);
-      if (hasMajorDirectionalError) {
+      if (majorDirectionalError) {
         if (analysis.awarded > 4) analysis.awarded = 4;
         if (evaluation.awarded > 1) evaluation.awarded = 1;
       } else {
@@ -1111,6 +1123,14 @@ export function normaliseGrading(
   missingExamples = deduplicateFeedbackPoints(missingExamples, 2);
   missingDiagrams = deduplicateFeedbackPoints(missingDiagrams, 2);
 
+  const normalizedMechanismValidation: MechanismValidation | undefined = rawMech
+    ? {
+        core_mechanisms_sound: rawMech.core_mechanisms_sound !== false,
+        fatal_misconceptions_found: rawMech.fatal_misconceptions_found === true,
+        error_evidence_quotes: toStringArray(rawMech.error_evidence_quotes).slice(0, 6),
+      }
+    : undefined;
+
   const normalized: Grading = cleanStars(purgeContradictions({
     total_mark: total,
     max_mark: maxMark,
@@ -1140,6 +1160,7 @@ export function normaliseGrading(
       raw.grounding_status === "mark_scheme_image" || raw.grounding_status === "unanchored"
         ? raw.grounding_status
         : "grounded",
+    ...(normalizedMechanismValidation ? { mechanism_validation: normalizedMechanismValidation } : {}),
   }));
 
   return deduplicateAcrossSections(normalized, questionText);
@@ -1400,4 +1421,26 @@ export function deduplicateAcrossSections(grading: Grading, questionText?: strin
     actionable_feedback: actionableFeedback,
   };
 }
+
+/**
+ * Negation-safe detector for examiner prose diagnosing a major directional/causal inversion
+ * or fundamental misconception (never fires on praise like "free of inverted mechanisms"
+ * or "no fundamental misconception").
+ */
+export function hasMajorDirectionalError(diagnosticText: string): boolean {
+  if (!diagnosticText) return false;
+  const positiveSentences = diagnosticText
+    .split(/(?<=[.!?])\s+/)
+    .filter(
+      (sent) =>
+        !/\b(no|zero|without|free\s+of|absence\s+of|avoids?|avoiding|neither|not)\b[^.!?]{0,55}\b(major\s+directional\s+error|directional\s+error|invert(?:s|ed)|fundamental\s+misconception|misconception)/i.test(
+          sent,
+        ),
+    )
+    .join(" ");
+  return /\b(major\s+directional\s+error|fundamental\s+misconception)\b|\binvert(?:s|ed)\s+(?:the\s+)?(?:causal|transmission|interest\s+rate|tax|subsidy)\s+(?:chain|mechanism)\b/i.test(
+    positiveSentences,
+  );
+}
+
 
