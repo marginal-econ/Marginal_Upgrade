@@ -557,6 +557,7 @@ export async function gradeEssay(
   let g3Mark: number | null = null;
   let markShiftedFromDraft = false;
   let prosecutorErrorQuotes: string[] = [];
+  let prosecutorMechValidation: Grading["mechanism_validation"] = undefined;
 
   let pass1Mark = 0;
   let pass1Model = "nvidia/nemotron-3.5-super-vl-120b-a12b";
@@ -712,6 +713,7 @@ export async function gradeEssay(
       throw new Error("V10-Lite panel failed to produce valid grading JSON.");
     }
     prosecutorErrorQuotes = prosecutorGrading.mechanism_validation?.error_evidence_quotes ?? [];
+    prosecutorMechValidation = prosecutorGrading.mechanism_validation;
 
     if (prosecutorGrading.off_syllabus || defenceGrading.off_syllabus) {
       const rejected = prosecutorGrading.off_syllabus ? prosecutorGrading : defenceGrading;
@@ -1063,6 +1065,7 @@ export async function gradeEssay(
       throw new Error("V10-Frontier panel failed to produce valid grading JSON.");
     }
     prosecutorErrorQuotes = prosecutorGrading.mechanism_validation?.error_evidence_quotes ?? [];
+    prosecutorMechValidation = prosecutorGrading.mechanism_validation;
 
     if (prosecutorGrading.off_syllabus || defenceGrading.off_syllabus) {
       const rejected = prosecutorGrading.off_syllabus ? prosecutorGrading : defenceGrading;
@@ -1223,6 +1226,27 @@ export async function gradeEssay(
   const filteredErrorQuotes = prosecutorErrorQuotes.filter(
     (q) => !/\bcannot\s+seek\s+one\b|\bcausal\s+(?:and\s+seasonal|unemployment)\b|\bseasonal\s+unemployment\b/i.test(q),
   );
+  if (!finalGrading.mechanism_validation) {
+    const hasFatalViolation = neuroSymbolicDossier.violations.some((v) => v.severity === "fatal");
+    const panelAcceptedFatal =
+      Boolean(prosecutorMechValidation?.fatal_misconceptions_found) &&
+      filteredErrorQuotes.length > 0 &&
+      finalGrading.total_mark < Math.round(maxMark * 0.65);
+    const nsQuotes = neuroSymbolicDossier.violations.map((v) => v.quote).filter(Boolean);
+    const mergedQuotes = Array.from(
+      new Set([
+        ...(panelAcceptedFatal || hasFatalViolation ? filteredErrorQuotes : []),
+        ...nsQuotes,
+      ]),
+    ).slice(0, 4);
+    finalGrading.mechanism_validation = {
+      core_mechanisms_sound:
+        !hasFatalViolation && !panelAcceptedFatal && (prosecutorMechValidation?.core_mechanisms_sound ?? true),
+      fatal_misconceptions_found: hasFatalViolation || panelAcceptedFatal,
+      error_evidence_quotes: mergedQuotes,
+    };
+  }
+  const preservedMechanismValidation = finalGrading.mechanism_validation;
   const diagnosticLines: string[] = [];
   if (topicRubricBlock) {
     diagnosticLines.push(topicRubricBlock);
@@ -1388,7 +1412,8 @@ export async function gradeEssay(
     );
   }
 
-  finalGrading = cleanStars(deduplicateAcrossSections(finalGrading, question));
+  finalGrading.mechanism_validation = finalGrading.mechanism_validation ?? preservedMechanismValidation;
+  finalGrading = cleanStars(deduplicateAcrossSections(finalGrading, question, essayText));
 
   return {
     grading: finalGrading,

@@ -199,10 +199,18 @@ export function stripScoreFractionsFromText(value: unknown): string {
   s = s.replace(/\bmarks?\s+are\s+awarded\b/gi, "credit is awarded");
   s = s.replace(/\b\d+\s+marks?\s+for\s+AO(\d)\b/gi, "credit for AO$1");
 
-  // Clean phrases like "resulting in a top-band score of 10/12" before bare fraction removal
-  // so we never leave a dangling preposition ("resulting in a top-band score of.").
+  // Clean phrases like "resulting in a top-band score of 10/12" and ", earning 11/12." before bare fraction removal
+  // so we never leave a dangling preposition or participle ("resulting in a top-band score of.", ", earning.").
   s = s.replace(
-    /\b(?:resulting\s+in|achieving|earning)\s+(?:a\s+)?(?:(?:top|upper\s+middle|lower\s+middle|bottom)[- ]band\s+)?(?:score|mark|grade)\s+of\s+\d+\s*(?:\/|\s*out\s+of\s*)\s*\d+\b/gi,
+    /\b(?:resulting\s+in|achieving|earning|scoring|receiving|attaining)\s+(?:a\s+)?(?:(?:top|upper\s+middle|lower\s+middle|bottom)[- ]band\s+)?(?:score|mark|grade)\s+of\s+\d+\s*(?:\/|\s*out\s+of\s*)\s*\d+(?:\s*marks?)?\b/gi,
+    "achieving this band",
+  );
+  s = s.replace(
+    /,\s*(?:earning|scoring|achieving|receiving|attaining|gaining|obtaining|securing)\s+\d+\s*(?:\/|\s*out\s+of\s*)\s*\d+(?:\s*marks?)?\b/gi,
+    "",
+  );
+  s = s.replace(
+    /\b(?:earning|scoring|achieving|receiving|attaining|gaining|obtaining|securing)\s+\d+\s*(?:\/|\s*out\s+of\s*)\s*\d+(?:\s*marks?)?\b/gi,
     "achieving this band",
   );
   s = s.replace(
@@ -220,18 +228,21 @@ export function stripScoreFractionsFromText(value: unknown): string {
     return match;
   });
 
-  // Clean up any remaining dangling "score of." / "mark of." artifacts
+  // Clean up any remaining dangling "score of." or ", earning." artifacts
   s = s.replace(/\b(?:score|mark|grade|total|band)\s+of(?=\s*[.,;:!?)]|\s*$)/gi, "assessment");
+  s = s.replace(/,\s*(?:earning|scoring|achieving|receiving|attaining|gaining|obtaining|securing)\s*(?=[.,;!?)]|\s*$)/gi, "");
 
   // Paper 4 references in general prose
   s = s.replace(/\b(?:In\s+extended\s+)?Paper\s+4\s+essays?\b/gi, "In extended essays");
 
-  // Clean up punctuation artifacts from removals
+  // Clean up punctuation artifacts from removals while preserving deliberate "..." ellipses
+  s = s.replace(/\.{3}/g, "\u2026");
   s = s.replace(/\s+,/g, ",");
   s = s.replace(/\s+\./g, ".");
   s = s.replace(/,\s*,+/g, ",");
   s = s.replace(/\.\s*\.+/g, ".");
   s = s.replace(/,\s*\./g, ".");
+  s = s.replace(/\u2026/g, "...");
   s = s.replace(/\(\s*\)/g, "");
   s = s.replace(/\(\s*,\s*\)/g, "");
   s = s.replace(/\(\s*\.\s*\)/g, "");
@@ -263,11 +274,13 @@ export function stripInternalSnippetCitations(value: unknown): string {
   // 4. Standalone snippet tokens: S1, S2 if preceded by "snippet" or "chunk"
   s = s.replace(/\b(?:snippet|chunk)\s+S\d+\b/gi, "");
 
-  // 5. Clean punctuation artifacts
+  // 5. Clean punctuation artifacts while preserving deliberate "..." ellipses
+  s = s.replace(/\.{3}/g, "\u2026");
   s = s.replace(/\s+([.,;:])/g, "$1");
   s = s.replace(/,\s*,+/g, ",");
   s = s.replace(/\.\s*\.+/g, ".");
   s = s.replace(/,\s*\./g, ".");
+  s = s.replace(/\u2026/g, "...");
   s = s.replace(/\(\s*\)/g, "");
   s = s.replace(/\s{2,}/g, " ");
   s = s.replace(/^\s*[,.\-]\s*/, "");
@@ -492,11 +505,13 @@ export function sanitizeAsLevelText(value: unknown): string {
   s = s.replace(/\bmarshall[- ]lerner(?:\s+condition)?\b/gi, "elasticity of demand for exports and imports");
   s = s.replace(/\bj[- ]curve\b/gi, "balance of payments time lags");
 
-  // 4. Clean grammatical artifacts
+  // 4. Clean grammatical artifacts while preserving deliberate "..." ellipses
+  s = s.replace(/\.{3}/g, "\u2026");
   s = s.replace(/\b(?:like|such as)\s+,\s*/gi, "like ");
   s = s.replace(/,\s*,+/g, ",");
   s = s.replace(/\.\s*\.+/g, ".");
   s = s.replace(/,\s*\./g, ".");
+  s = s.replace(/\u2026/g, "...");
   s = s.replace(/\(\s*\)/g, "");
   s = s.replace(/\(\s*,\s*\)/g, "");
   s = s.replace(/\(\s*\.\s*\)/g, "");
@@ -1256,12 +1271,51 @@ export function purgeContradictions(grading: Grading): Grading {
  * Cambridge diagram rule when the prompt didn't ask for a diagram, and ensures
  * Top Band reports never tell the student "to reach Top Band".
  */
-export function deduplicateAcrossSections(grading: Grading, questionText?: string): Grading {
+export function deduplicateAcrossSections(
+  grading: Grading,
+  questionText?: string,
+  essayText?: string,
+): Grading {
   const asksDiagram = questionText
     ? /\b(diagram|graph|curve|pay[- ]?off\s+matrix)\b/i.test(questionText)
     : false;
 
+  // Collect explicit diagram labels from attached [DIAGRAM: ... | labels: ...] tags so feedback never tells
+  // a candidate to add labels (e.g. "deadweight loss triangles", "tax revenue rectangle") already present.
+  const normalizeLabelWords = (raw: string) =>
+    raw
+      .toLowerCase()
+      .replace(/[-–—]/g, " ")
+      .replace(/\bdead\s+weight\b/g, "deadweight");
+
+  const diagramLabelsText =
+    (essayText || "")
+      .match(/\[DIAGRAM:[^\]]*\]/gi)
+      ?.map((tag) => {
+        const m = tag.match(/labels:\s*([^|\]]+)/i);
+        return m ? normalizeLabelWords(m[1]) : "";
+      })
+      .join(" ") || "";
+
+  const isAlreadyLabelledInDiagram = (text: string): boolean => {
+    if (!diagramLabelsText) return false;
+    if (!/\b(?:add|include|label)\b[^.]{0,35}\blabels?\b|\blabels?\s+(?:to|on|for)\s+(?:the\s+)?/i.test(text)) {
+      return false;
+    }
+    const norm = normalizeLabelWords(text);
+    const candidateTargets = [
+      "deadweight loss",
+      "welfare loss",
+      "tax revenue",
+      "consumer surplus",
+      "producer surplus",
+      "world price",
+    ];
+    return candidateTargets.some((t) => norm.includes(t) && diagramLabelsText.includes(t));
+  };
+
   const isUnrequestedDiagramCritique = (text: string): boolean => {
+    if (isAlreadyLabelledInDiagram(text)) return true;
     if (asksDiagram) return false;
     return (
       /\b(?:absence|lack|omission)\s+of\s+(?:a\s+|an\s+|any\s+)?(?:well-labeled\s+|labeled\s+|clear\s+)?diagrams?\b/i.test(text) ||
