@@ -6,6 +6,7 @@ import {
   Anchor,
   ArrowDown,
   ArrowUp,
+  Ban,
   BellOff,
   BookOpen,
   Calendar,
@@ -36,6 +37,7 @@ import {
   PauseCircle,
   Plug,
   Plus,
+  Radar,
   RefreshCw,
   RotateCcw,
   Search,
@@ -61,6 +63,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
 import { AdminGodmodeDashboard, EssaysVaultTab, GodmodeErrorBoundary } from "@/components/app/admin-godmode";
+import { AdminCommandCenter } from "@/components/app/admin-command-center";
 import { AdminDiagnosticsPanel } from "@/components/app/admin-diagnostics";
 import { CouponsAdminPanel } from "@/components/app/coupons-admin";
 import { FeedbackAdminPanel } from "@/components/app/feedback-admin";
@@ -134,6 +137,7 @@ import {
   addShowcaseToCalibration,
   getCalibrationAnchorQuestions,
 } from "@/lib/calibration.functions";
+import { adminSetUserSuspension } from "@/lib/platform-controls";
 import { getMe } from "@/lib/account.functions";
 import {
   getPlatformPricing,
@@ -256,6 +260,16 @@ type AdminSectionMeta = {
 };
 
 const ADMIN_SECTIONS: Record<string, AdminSectionMeta> = {
+  command_center: {
+    id: "command_center",
+    category: "Platform & Intelligence",
+    title: "Growth, All-Feature Radar & Power Controls",
+    sidebarLabel: "Growth & Feature Radar",
+    subtitle: "Daily new users chart, complete auto-detected feature usage telemetry, live feature kill-switches, maintenance lock, and global announcement banner.",
+    icon: Radar,
+    badge: "Command",
+    badgeColor: "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400",
+  },
   overview: {
     id: "overview",
     category: "Platform & Intelligence",
@@ -434,6 +448,7 @@ const ADMIN_CATEGORIES = [
   {
     title: "Platform & Intelligence",
     items: [
+      ADMIN_SECTIONS.command_center,
       ADMIN_SECTIONS.overview,
       ADMIN_SECTIONS.diagnostics,
       ADMIN_SECTIONS.godmode,
@@ -475,7 +490,7 @@ function AdminPage() {
   const fetchOverview = useServerFn(adminOverview);
   const dismissAlerts = useServerFn(dismissPaidKeyAlerts);
   const fetchSettings = useServerFn(adminGetSettings);
-  const [activeTab, setActiveTab] = useState(searchParams?.tab || "overview");
+  const [activeTab, setActiveTab] = useState(searchParams?.tab || "command_center");
   const [textTargetUserId, setTextTargetUserId] = useState<string | null>(null);
   const [localAlertDismissed, setLocalAlertDismissed] = useState(false);
   const [adminModuleSearch, setAdminModuleSearch] = useState("");
@@ -831,8 +846,19 @@ function AdminPage() {
 
           {/* Active Panel View */}
           <div className="space-y-6">
+            {activeTab === "command_center" && (
+              <GodmodeErrorBoundary tabName="Growth, Feature Radar & Power Controls">
+                <AdminCommandCenter
+                  onTextUser={(userId) => {
+                    setTextTargetUserId(userId);
+                    setActiveTab("messages");
+                  }}
+                />
+              </GodmodeErrorBoundary>
+            )}
             {activeTab === "overview" && (
               <OverviewPanel
+                onOpenCommandCenter={() => setActiveTab("command_center")}
                 onOpenDiagnostics={() => setActiveTab("diagnostics")}
                 onOpenGodmode={() => setActiveTab("godmode")}
                 onOpenEssays={() => setActiveTab("essays")}
@@ -3849,6 +3875,7 @@ type AdminMetrics = {
 };
 
 function OverviewPanel({
+  onOpenCommandCenter,
   onOpenDiagnostics,
   onOpenGodmode,
   onOpenEssays,
@@ -3856,6 +3883,7 @@ function OverviewPanel({
   onOpenUsers,
   onTextUser,
 }: {
+  onOpenCommandCenter?: () => void;
   onOpenDiagnostics?: () => void;
   onOpenGodmode?: () => void;
   onOpenEssays?: () => void;
@@ -3977,6 +4005,17 @@ function OverviewPanel({
             className="max-w-xl flex-1"
           />
           <div className="flex items-center gap-2 shrink-0">
+            {onOpenCommandCenter && (
+              <Button
+                type="button"
+                size="sm"
+                onClick={onOpenCommandCenter}
+                className="gap-1.5 shrink-0 h-9 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-medium shadow-xs"
+              >
+                <Radar className="size-3.5" />
+                <span>Growth &amp; Feature Radar →</span>
+              </Button>
+            )}
             {onOpenDiagnostics && (
               <Button
                 type="button"
@@ -4708,6 +4747,7 @@ function UsersPanel({ onTextUser }: { onTextUser?: (userId: string) => void } = 
   const updateRole = useServerFn(setUserRole);
   const resetData = useServerFn(resetStudentPracticeData);
   const deleteAccount = useServerFn(deleteUserAccount);
+  const setSuspension = useServerFn(adminSetUserSuspension);
   const users = useQuery({ queryKey: ["admin-users"], queryFn: () => fetchUsers() });
   const activity = useUserActivity();
   const activityById = new Map((activity.data ?? []).map((row) => [row.userId, row]));
@@ -4759,6 +4799,19 @@ function UsersPanel({ onTextUser }: { onTextUser?: (userId: string) => void } = 
     onError: (error: Error) => toast.error(error.message),
   });
 
+  const suspendMutation = useMutation({
+    mutationFn: (input: { userId: string; suspended: boolean }) =>
+      setSuspension({ data: input }),
+    onSuccess: async (res) => {
+      toast.success(res.suspended ? "Account suspended." : "Account restored.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin-users"] }),
+        queryClient.invalidateQueries({ queryKey: ["admin-growth-feature-telemetry"] }),
+      ]);
+    },
+    onError: (error: Error) => toast.error(error.message),
+  });
+
   const copyToClipboard = (text: string, id: string) => {
     navigator.clipboard.writeText(text);
     setCopiedId(id);
@@ -4775,6 +4828,7 @@ function UsersPanel({ onTextUser }: { onTextUser?: (userId: string) => void } = 
     createdAt: string;
     lastSignInAt?: string | null;
     role: "admin" | "teacher" | "student";
+    banned?: boolean;
   }>;
 
   const nowMs = Date.now();
@@ -5396,6 +5450,31 @@ function UsersPanel({ onTextUser }: { onTextUser?: (userId: string) => void } = 
                   >
                     <Send className="size-3.5" />
                     <span>Text</span>
+                  </Button>
+                )}
+
+                {!isSoleAdmin && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={suspendMutation.isPending}
+                    className={cn(
+                      "h-8 gap-1.5 text-xs font-semibold cursor-pointer",
+                      user.banned
+                        ? "border-emerald-500/40 text-emerald-600 hover:bg-emerald-500/10"
+                        : "border-rose-500/30 text-rose-600 hover:bg-rose-500/10",
+                    )}
+                    title={user.banned ? "Restore suspended account" : "Suspend account"}
+                    onClick={() =>
+                      suspendMutation.mutate({
+                        userId: user.id,
+                        suspended: !user.banned,
+                      })
+                    }
+                  >
+                    <Ban className="size-3.5" />
+                    <span>{user.banned ? "Restore" : "Suspend"}</span>
                   </Button>
                 )}
 

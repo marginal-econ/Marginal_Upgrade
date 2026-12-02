@@ -605,6 +605,11 @@ export const listUsers = createServerFn({ method: "GET" })
         claims: user.user_metadata,
       });
 
+      const bannedUntil = (user as any).banned_until
+        ? new Date((user as any).banned_until).getTime()
+        : 0;
+      const banned = bannedUntil > Date.now();
+
       userMap.set(user.id, {
         id: user.id,
         email: user.email ?? null,
@@ -618,6 +623,7 @@ export const listUsers = createServerFn({ method: "GET" })
         createdAt: user.created_at || profile?.created_at || new Date().toISOString(),
         lastSignInAt: user.last_sign_in_at ?? null,
         role: isMarginal ? "admin" : list.includes("teacher") ? "teacher" : "student",
+        banned,
       });
     }
 

@@ -1,6 +1,7 @@
-import { createFileRoute, Outlet, redirect, isRedirect } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, redirect, isRedirect, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
+import { Megaphone, PauseCircle, Wrench, X } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { AppShell } from "@/components/app/app-shell";
@@ -9,9 +10,12 @@ import { AuthenticatedPlatformTourHost } from "@/components/app/platform-tour-vi
 import { PrivacyConsent } from "@/components/app/privacy-consent";
 import { FeatureTutorialProvider } from "@/components/tutorials/tutorial-context";
 import { FeatureTutorialDialog } from "@/components/tutorials/feature-tutorial-dialog";
+import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/backend/client";
 import { getMe } from "@/lib/account.functions";
+import { getPublicPlatformControls, PLATFORM_FEATURES } from "@/lib/platform-controls";
 import { TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated")({
   ssr: false,
@@ -60,14 +64,23 @@ export const Route = createFileRoute("/_authenticated")({
 function AuthenticatedLayout() {
   const context = Route.useRouteContext();
   const user = context?.user;
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
   const [privacyResolved, setPrivacyResolved] = useState(false);
+  const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
   const handlePrivacyResolved = useCallback(() => setPrivacyResolved(true), []);
   const fetchMe = useServerFn(getMe);
+  const fetchControls = useServerFn(getPublicPlatformControls);
   const { data } = useQuery({
     queryKey: ["me"],
     queryFn: () => fetchMe(),
     staleTime: 0,
     refetchOnMount: "always",
+  });
+  const controlsQuery = useQuery({
+    queryKey: ["public-platform-controls"],
+    queryFn: () => fetchControls(),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 
   if (!user) {
@@ -112,6 +125,34 @@ function AuthenticatedLayout() {
 
   const resolvedRole = data?.role ?? userRole;
   const initialOnboardingActive = Boolean(privacyResolved && data?.tutorialCompleted === false);
+  const controls = controlsQuery.data;
+  const isAdminUser = Boolean(userSub.isAdmin || data?.isAdmin);
+
+  const announcement = controls?.announcement;
+  const bannerKey = announcement
+    ? `${announcement.updatedAt || ""}|${announcement.title}|${announcement.message}`
+    : null;
+  const showAnnouncement = Boolean(
+    announcement?.enabled &&
+      (announcement.title || announcement.message) &&
+      bannerKey !== dismissedBannerKey,
+  );
+
+  // Maintenance mode gate for non-admin users
+  const isMaintenanceLocked = Boolean(controls?.maintenance?.enabled && !isAdminUser);
+
+  // Per-feature pause gate for non-admin users
+  const pausedFeature = !isAdminUser && controls?.featureFlags
+    ? PLATFORM_FEATURES.find(
+        (f) =>
+          f.id !== "ocr" &&
+          f.routePrefix &&
+          controls.featureFlags[f.id] === false &&
+          (pathname === f.routePrefix ||
+            pathname.startsWith(`${f.routePrefix}/`) ||
+            (f.id === "mcq" && pathname.startsWith("/mcq-live"))),
+      )
+    : undefined;
 
   return (
     <FeatureTutorialProvider canAutoTrigger={!initialOnboardingActive && privacyResolved}>
@@ -125,7 +166,80 @@ function AuthenticatedLayout() {
         userId={user.id}
         subscription={userSub}
       >
-        <Outlet />
+        {showAnnouncement && announcement && (
+          <div
+            className={cn(
+              "mx-4 mt-3 mb-1 rounded-xl border px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 shadow-2xs",
+              announcement.tone === "info" && "border-primary/40 bg-primary/10 text-foreground",
+              announcement.tone === "success" &&
+                "border-emerald-500/40 bg-emerald-500/10 text-emerald-950 dark:text-emerald-200",
+              announcement.tone === "warning" &&
+                "border-amber-500/40 bg-amber-500/10 text-amber-950 dark:text-amber-200",
+              announcement.tone === "urgent" &&
+                "border-rose-500/50 bg-rose-500/15 text-rose-950 dark:text-rose-200",
+            )}
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
+              <Megaphone className="size-3.5 shrink-0" />
+              {announcement.title && <span className="font-bold">{announcement.title}</span>}
+              {announcement.title && announcement.message && <span className="opacity-50">·</span>}
+              {announcement.message && <span className="opacity-95">{announcement.message}</span>}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              {announcement.ctaLabel && announcement.ctaHref && (
+                <Link
+                  to={announcement.ctaHref as any}
+                  className="rounded-md bg-background/80 border border-border px-2.5 py-1 text-[11px] font-semibold hover:bg-background transition-colors"
+                >
+                  {announcement.ctaLabel} →
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={() => setDismissedBannerKey(bannerKey)}
+                aria-label="Dismiss announcement"
+                className="rounded-md p-1 opacity-70 hover:opacity-100 hover:bg-background/40 transition-colors cursor-pointer"
+              >
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {isMaintenanceLocked ? (
+          <div className="mx-auto max-w-lg px-6 py-20 text-center space-y-4">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-500 border border-amber-500/30">
+              <Wrench className="size-7" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight">
+              {controls?.maintenance?.title || "Marginal is undergoing quick maintenance"}
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              {controls?.maintenance?.message ||
+                "We are upgrading our Cambridge 9708 engines. Please check back in a few minutes."}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+              Check again
+            </Button>
+          </div>
+        ) : pausedFeature ? (
+          <div className="mx-auto max-w-lg px-6 py-20 text-center space-y-4">
+            <div className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-500 border border-rose-500/30">
+              <PauseCircle className="size-7" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight">
+              {pausedFeature.name} is temporarily paused
+            </h1>
+            <p className="text-sm text-muted-foreground leading-relaxed">
+              The platform administrator has temporarily paused this module for maintenance or updates. Your saved progress is safe.
+            </p>
+            <Button asChild size="sm">
+              <Link to="/dashboard">Back to Dashboard</Link>
+            </Button>
+          </div>
+        ) : (
+          <Outlet />
+        )}
         <PrivacyConsent userId={user.id} onResolved={handlePrivacyResolved} />
         <OnboardingTutorial
           open={initialOnboardingActive}
