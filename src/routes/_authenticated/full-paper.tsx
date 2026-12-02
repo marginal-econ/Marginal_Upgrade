@@ -205,6 +205,7 @@ function FullPaperSimulatorPage() {
   const [activeResult, setActiveResult] = useState<FullPaperSubmissionResult | null>(null);
   const [resultsSeriesOverride, setResultsSeriesOverride] = useState<CambridgeSeriesId>("all_average");
   const [resultsTab, setResultsTab] = useState<string>("secA");
+  const [secAViewMode, setSecAViewMode] = useState<"pdf" | "text">("pdf");
 
   const filteredPackages = useMemo(() => {
     const list = packagesQuery.data?.packages ?? [];
@@ -1417,111 +1418,161 @@ function FullPaperSimulatorPage() {
 
         {/* TAB 1: SECTION A DATA RESPONSE (20m) */}
         {activeTab === "secA" && currentSecAQ && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-            {/* Left: Case Study Extract & Tables */}
-            <Card className="lg:col-span-6 lg:max-h-[calc(100vh-220px)] lg:overflow-y-auto">
-              <CardHeader className="pb-3 border-b border-border/60">
-                <div className="flex items-center justify-between gap-2">
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    SECTION A · CASE STUDY EXTRACT
-                  </Badge>
-                  <Badge variant="secondary" className="font-mono text-[10px]">
-                    20 Marks
-                  </Badge>
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+            {/* Left: Real Official Cambridge Insert PDF (default) with OCR Text Toggle */}
+            <Card className="md:col-span-7 flex flex-col overflow-hidden h-[calc(100vh-200px)] min-h-[640px]">
+              <CardHeader className="py-3 px-4 border-b border-border/60 shrink-0 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      SECTION A · OFFICIAL INSERT
+                    </Badge>
+                    <Badge variant="secondary" className="font-mono text-[10px]">
+                      20 Marks
+                    </Badge>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {selectedPackage.sectionA.pdfUrl && (
+                      <div className="inline-flex rounded-lg border border-border/70 bg-muted/40 p-0.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setSecAViewMode("pdf")}
+                          className={cn(
+                            "px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer",
+                            secAViewMode === "pdf"
+                              ? "bg-background text-primary shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          Real PDF Insert
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSecAViewMode("text")}
+                          className={cn(
+                            "px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer",
+                            secAViewMode === "text"
+                              ? "bg-background text-primary shadow-2xs"
+                              : "text-muted-foreground hover:text-foreground",
+                          )}
+                        >
+                          OCR Text
+                        </button>
+                      </div>
+                    )}
+                    {selectedPackage.sectionA.pdfUrl && (
+                      <Button variant="outline" size="sm" asChild className="h-7 px-2.5 text-[11px] gap-1 shrink-0">
+                        <a href={`${selectedPackage.sectionA.pdfUrl}#page=2`} target="_blank" rel="noreferrer">
+                          <ExternalLink className="size-3" />
+                          Open PDF
+                        </a>
+                      </Button>
+                    )}
+                  </div>
                 </div>
-                <CardTitle className="text-lg mt-1">
-                  {selectedPackage.sectionA.extract.title}
+                <CardTitle className="text-base leading-snug">
+                  {selectedPackage.sectionA.title}
                 </CardTitle>
               </CardHeader>
-              <CardContent className="p-5 space-y-4 text-sm leading-relaxed">
-                {selectedPackage.sectionA.extract.paragraphs.map((para, i) => (
-                  <p key={i} className="text-foreground/90">
-                    {para}
-                  </p>
-                ))}
+              {secAViewMode === "pdf" && selectedPackage.sectionA.pdfUrl ? (
+                <CardContent className="p-0 flex-1 min-h-0 bg-muted/20 flex flex-col">
+                  <iframe
+                    src={`${selectedPackage.sectionA.pdfUrl}#page=2&view=FitH`}
+                    title={`${selectedPackage.sectionA.title} — Official Cambridge Insert`}
+                    className="w-full flex-1 h-full border-0"
+                  />
+                </CardContent>
+              ) : (
+                <CardContent className="p-5 flex-1 overflow-y-auto space-y-4 text-sm leading-relaxed">
+                  {selectedPackage.sectionA.extract.paragraphs.map((para, i) => (
+                    <p key={i} className="text-foreground/90">
+                      {para}
+                    </p>
+                  ))}
 
-                {selectedPackage.sectionA.extract.tables?.map((tbl, tIdx) => (
-                  <div
-                    key={tIdx}
-                    className="rounded-xl border border-border/80 overflow-hidden bg-muted/20"
-                  >
-                    {tbl.title && (
-                      <div className="px-3.5 py-2 bg-muted/60 border-b border-border/60 text-xs font-bold text-foreground">
-                        {tbl.title}
-                      </div>
-                    )}
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-xs">
-                        <thead>
-                          <tr className="border-b border-border/60 bg-muted/30">
-                            {tbl.headers.map((h, hIdx) => (
-                              <th
-                                key={hIdx}
-                                className="px-3 py-2 text-left font-semibold text-foreground"
-                              >
-                                {h}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {tbl.rows.map((row, rIdx) => (
-                            <tr key={rIdx} className="border-b border-border/40 last:border-0">
-                              {row.map((cell, cIdx) => (
-                                <td key={cIdx} className="px-3 py-1.5 text-muted-foreground font-mono">
-                                  {cell}
-                                </td>
+                  {selectedPackage.sectionA.extract.tables?.map((tbl, tIdx) => (
+                    <div
+                      key={tIdx}
+                      className="rounded-xl border border-border/80 overflow-hidden bg-muted/20"
+                    >
+                      {tbl.title && (
+                        <div className="px-3.5 py-2 bg-muted/60 border-b border-border/60 text-xs font-bold text-foreground">
+                          {tbl.title}
+                        </div>
+                      )}
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="border-b border-border/60 bg-muted/30">
+                              {tbl.headers.map((h, hIdx) => (
+                                <th
+                                  key={hIdx}
+                                  className="px-3 py-2 text-left font-semibold text-foreground"
+                                >
+                                  {h}
+                                </th>
                               ))}
                             </tr>
+                          </thead>
+                          <tbody>
+                            {tbl.rows.map((row, rIdx) => (
+                              <tr key={rIdx} className="border-b border-border/40 last:border-0">
+                                {row.map((cell, cIdx) => (
+                                  <td key={cIdx} className="px-3 py-1.5 text-muted-foreground font-mono">
+                                    {cell}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                      {tbl.notes && (
+                        <div className="px-3.5 py-1.5 text-[11px] text-muted-foreground border-t border-border/40">
+                          {tbl.notes}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {selectedPackage.sectionA.extract.figures?.map((fig) => (
+                    <div
+                      key={fig.id}
+                      className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1.5"
+                    >
+                      <div className="text-xs font-bold text-foreground">
+                        {fig.id}: {fig.title}
+                      </div>
+                      {fig.caption && (
+                        <p className="text-xs text-muted-foreground">{fig.caption}</p>
+                      )}
+                      {fig.dataPoints && fig.dataPoints.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                          {fig.dataPoints.map((dp, idx) => (
+                            <div
+                              key={idx}
+                              className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs"
+                            >
+                              <div className="text-muted-foreground text-[11px]">{dp.label}</div>
+                              <div className="font-mono font-bold text-foreground">{dp.value}</div>
+                            </div>
                           ))}
-                        </tbody>
-                      </table>
+                        </div>
+                      )}
                     </div>
-                    {tbl.notes && (
-                      <div className="px-3.5 py-1.5 text-[11px] text-muted-foreground border-t border-border/40">
-                        {tbl.notes}
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  ))}
 
-                {selectedPackage.sectionA.extract.figures?.map((fig) => (
-                  <div
-                    key={fig.id}
-                    className="rounded-xl border border-border/80 bg-muted/20 p-3.5 space-y-1.5"
-                  >
-                    <div className="text-xs font-bold text-foreground">
-                      {fig.id}: {fig.title}
-                    </div>
-                    {fig.caption && (
-                      <p className="text-xs text-muted-foreground">{fig.caption}</p>
-                    )}
-                    {fig.dataPoints && fig.dataPoints.length > 0 && (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
-                        {fig.dataPoints.map((dp, idx) => (
-                          <div
-                            key={idx}
-                            className="rounded-lg border border-border/60 bg-background/70 px-2.5 py-1.5 text-xs"
-                          >
-                            <div className="text-muted-foreground text-[11px]">{dp.label}</div>
-                            <div className="font-mono font-bold text-foreground">{dp.value}</div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                ))}
-
-                {selectedPackage.sectionA.extract.sources && (
-                  <p className="text-[11px] italic text-muted-foreground pt-2 border-t border-border/50">
-                    Source: {selectedPackage.sectionA.extract.sources}
-                  </p>
-                )}
-              </CardContent>
+                  {selectedPackage.sectionA.extract.sources && (
+                    <p className="text-[11px] italic text-muted-foreground pt-2 border-t border-border/50">
+                      Source: {selectedPackage.sectionA.extract.sources}
+                    </p>
+                  )}
+                </CardContent>
+              )}
             </Card>
 
             {/* Right: Sub-Questions Workspace */}
-            <Card className="lg:col-span-6 flex flex-col">
+            <Card className="md:col-span-5 md:sticky md:top-4 flex flex-col max-h-[calc(100vh-200px)] overflow-y-auto">
               <CardHeader className="pb-3 border-b border-border/60 space-y-3">
                 <div className="flex flex-wrap items-center gap-1.5">
                   {secAQuestions.map((q, idx) => {
@@ -1844,10 +1895,10 @@ function FullPaperSimulatorPage() {
                 </CardContent>
               </Card>
             ) : selectedMcqPaper ? (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                {/* Left: Official Cambridge MCQ PDF Viewer */}
-                <Card className="lg:col-span-8 flex flex-col overflow-hidden">
-                  <CardHeader className="py-3 px-4 border-b border-border/60 flex-row items-center justify-between gap-2 space-y-0">
+              <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_310px] gap-4 items-start">
+                {/* Left: Official Cambridge MCQ PDF Viewer (Side-by-Side) */}
+                <Card className="flex flex-col overflow-hidden h-[calc(100vh-200px)] min-h-[640px]">
+                  <CardHeader className="py-3 px-4 border-b border-border/60 shrink-0 flex-row items-center justify-between gap-2 space-y-0">
                     <div className="min-w-0">
                       <CardTitle className="text-sm font-bold truncate">
                         {selectedMcqPaper.title}
@@ -1866,12 +1917,12 @@ function FullPaperSimulatorPage() {
                       </Button>
                     )}
                   </CardHeader>
-                  <CardContent className="p-0 flex-1 min-h-[640px] bg-muted/20">
+                  <CardContent className="p-0 flex-1 min-h-0 bg-muted/20 flex flex-col">
                     {selectedMcqPaper.qpUrl ? (
                       <iframe
-                        src={selectedMcqPaper.qpUrl}
+                        src={`${selectedMcqPaper.qpUrl}#view=FitH`}
                         title={selectedMcqPaper.title}
-                        className="w-full h-[680px] border-0"
+                        className="w-full flex-1 h-full border-0"
                       />
                     ) : (
                       <div className="h-[400px] flex items-center justify-center text-sm text-muted-foreground p-6 text-center">
@@ -1882,9 +1933,9 @@ function FullPaperSimulatorPage() {
                   </CardContent>
                 </Card>
 
-                {/* Right: 1-30 Interactive OMR Bubble Sheet */}
-                <Card className="lg:col-span-4 flex flex-col">
-                  <CardHeader className="py-3 px-4 border-b border-border/60">
+                {/* Right: Sticky Side-by-Side 1-30 Interactive OMR Bubble Sheet */}
+                <Card className="md:sticky md:top-4 flex flex-col h-[calc(100vh-200px)] min-h-[640px]">
+                  <CardHeader className="py-3 px-4 border-b border-border/60 shrink-0">
                     <div className="flex items-center justify-between gap-2">
                       <CardTitle className="text-sm font-bold">OMR Answer Sheet</CardTitle>
                       <Badge variant="secondary" className="font-mono text-xs">
@@ -1892,7 +1943,7 @@ function FullPaperSimulatorPage() {
                       </Badge>
                     </div>
                   </CardHeader>
-                  <CardContent className="p-3 max-h-[680px] overflow-y-auto space-y-1.5">
+                  <CardContent className="p-3 flex-1 overflow-y-auto space-y-1.5">
                     {Array.from({ length: selectedMcqPaper.questionCount || 30 }, (_, i) => i + 1).map(
                       (qNum) => {
                         const chosen = mcqAnswers[String(qNum)];
