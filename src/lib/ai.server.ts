@@ -220,6 +220,23 @@ export async function chat(rawOptions: ChatOptions): Promise<ChatResult> {
       }
     } else {
       providersToTry = await getChatProviderChain(gateway.backupOnly);
+      if (providersToTry.length === 0) {
+        const envGroq = (readEnv("GROQ_API_KEYS") || "")
+          .split(/[\n,;]+/)
+          .map((k) => k.trim())
+          .filter((k) => k.startsWith("gsk_") && k.length >= 20);
+        if (envGroq.length > 0) {
+          providersToTry.push(
+            normaliseConfig({
+              provider: "groq",
+              api_key: envGroq.join("\n"),
+              base_url: "https://api.groq.com/openai/v1",
+              model: "qwen/qwen3.8-27b",
+              label: "Groq Env Pool Fallback",
+            }),
+          );
+        }
+      }
     }
 
     if (providersToTry.length > 0) {
