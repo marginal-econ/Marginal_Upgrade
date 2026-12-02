@@ -138,12 +138,13 @@ export function PricingAdminPanel() {
     restrictions: { ...DEFAULT_RESTRICTIONS },
   });
 
-  // User credit granting state
+  // User credit & tier granting state
   const [targetUserId, setTargetUserId] = useState("");
   const [selectedUserTier, setSelectedUserTier] = useState<string>("pro");
+  const [selectedDurationDays, setSelectedDurationDays] = useState<number>(30);
   const [bonusLiveCredits, setBonusLiveCredits] = useState<number>(0);
   const [bonusEssays, setBonusEssays] = useState<number>(0);
-  const [resetUsage, setResetUsage] = useState<boolean>(false);
+  const [resetUsage, setResetUsage] = useState<boolean>(true);
 
 
   const updateTierMutation = useMutation({
@@ -188,8 +189,9 @@ export function PricingAdminPanel() {
 
   const manageCreditsMutation = useMutation({
     mutationFn: (data: {
-      userId: string;
+      emailOrId: string;
       tier?: any;
+      durationDays?: number | null;
       bonusLiveCredits?: number;
       bonusEssays?: number;
       resetUsageCount?: boolean;
@@ -197,9 +199,9 @@ export function PricingAdminPanel() {
     onSuccess: (res: any) => {
       toast.success(res?.message || "User subscription and credits updated!");
       queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
       setBonusLiveCredits(0);
       setBonusEssays(0);
-      setResetUsage(false);
     },
     onError: (err: any) => toast.error(err?.message || "Failed to update user credits."),
   });
@@ -1353,19 +1355,19 @@ export function PricingAdminPanel() {
         <div>
           <h2 className="text-base font-semibold text-foreground flex items-center gap-2">
             <Coins className="size-4 text-emerald-500" />
-            Manage User Credits, Quotas &amp; Tier Assignment
+            Manual Grant / Revoke Pro Access (by Email or UUID)
           </h2>
           <p className="text-xs text-muted-foreground mt-0.5">
-            Target any student or teacher by UUID to promote their tier (including custom/private plans), inject bonus Live Examiner credits, or reset their monthly evaluation counter.
+            Enter a student or teacher&apos;s sign-up email (or UUID) to grant Marginal Pro access, set expiry duration, inject bonus credits, or revoke access back to Free.
           </p>
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div className="sm:col-span-2 space-y-1.5">
-            <Label className="text-xs">User ID (UUID)</Label>
+            <Label className="text-xs">User Email or UUID</Label>
             <Input
               type="text"
-              placeholder="e.g. 550e8400-e29b-41d4-a716-446655440000"
+              placeholder="e.g. student@school.edu or user UUID"
               value={targetUserId}
               onChange={(e) => setTargetUserId(e.target.value)}
               className="h-8 font-mono text-xs"
@@ -1379,12 +1381,33 @@ export function PricingAdminPanel() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="free">Free Community Edition</SelectItem>
+                <SelectItem value="free">Revoke / Free Community Edition</SelectItem>
                 {uniqueTierKeys.map((k) => (
                   <SelectItem key={k} value={k}>
                     {activePlans[k]?.name || k} {activePlans[k]?.isPublic === false ? "(Private)" : ""}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label className="text-xs">Access Duration</Label>
+            <Select
+              value={String(selectedDurationDays)}
+              onValueChange={(v) => setSelectedDurationDays(Number(v))}
+              disabled={selectedUserTier === "free"}
+            >
+              <SelectTrigger className="h-8 text-xs font-semibold">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="7">7 Days (Trial Pass)</SelectItem>
+                <SelectItem value="30">30 Days (1 Month)</SelectItem>
+                <SelectItem value="90">90 Days (Exam Sprint)</SelectItem>
+                <SelectItem value="180">180 Days (6 Months)</SelectItem>
+                <SelectItem value="365">365 Days (1 Year)</SelectItem>
+                <SelectItem value="0">Lifetime / No Expiry</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1418,26 +1441,31 @@ export function PricingAdminPanel() {
             </Label>
           </div>
 
-          <div className="sm:col-span-4 pt-1">
+          <div className="sm:col-span-4 pt-1 flex flex-wrap items-center gap-2">
             <Button
               type="button"
               disabled={!targetUserId.trim() || manageCreditsMutation.isPending}
               onClick={() => {
                 if (!targetUserId.trim()) {
-                  toast.error("Please enter a valid user UUID.");
+                  toast.error("Please enter a valid user email or UUID.");
                   return;
                 }
                 manageCreditsMutation.mutate({
-                  userId: targetUserId.trim(),
+                  emailOrId: targetUserId.trim(),
                   tier: selectedUserTier,
+                  durationDays: selectedUserTier === "free" ? null : selectedDurationDays,
                   bonusLiveCredits,
                   bonusEssays,
                   resetUsageCount: resetUsage,
                 });
               }}
-              className="text-xs font-semibold h-8"
+              className="text-xs font-semibold h-8 cursor-pointer"
             >
-              {manageCreditsMutation.isPending ? "Applying Updates..." : "Apply Tier & Credit Grants"}
+              {manageCreditsMutation.isPending
+                ? "Applying Updates..."
+                : selectedUserTier === "free"
+                  ? "Revoke Paid Access → Free"
+                  : "Grant Paid Access & Update"}
             </Button>
           </div>
         </div>

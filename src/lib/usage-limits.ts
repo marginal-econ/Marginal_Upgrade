@@ -98,6 +98,12 @@ export const TIER_LIMITS = {
 
 export type PlanTier = keyof typeof TIER_LIMITS;
 
+export const FREE_PORTAL_URL = "https://app.marginal-econ.workers.dev";
+export const PRO_PORTAL_URL = "https://marginal-pro.marginal-econ.workers.dev";
+
+export const PAID_PRO_ACCESS_REQUIRED_MESSAGE =
+  "Marginal Pro requires an active paid subscription. Complete checkout via Direct UPI or redeem a voucher, or continue using free study tools on app.marginal.";
+
 export interface UserSubscriptionDetails {
   tier: PlanTier;
   tierName: string;
@@ -112,6 +118,8 @@ export interface UserSubscriptionDetails {
   canUseLiveExaminer: boolean;
   mcqFreeDaysRemaining: number;
   canUseMCQ: boolean;
+  expiresAt?: string | null;
+  grantedBy?: string | null;
 }
 
 export function essayLimitMessage(limit: number): string {

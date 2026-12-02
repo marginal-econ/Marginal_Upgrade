@@ -362,13 +362,59 @@ export const adminResetPlatformPricing = createServerFn({ method: "POST" })
   });
 
 const AdminManageCreditsSchema = z.object({
-  targetUserId: z.string().uuid(),
-  tier: z.enum(["free", "foundation", "scholar_plus", "pro", "mastery", "elite"]).optional(),
+  targetUserId: z.string().min(3).max(200).optional(),
+  userId: z.string().min(3).max(200).optional(),
+  emailOrId: z.string().min(3).max(200).optional(),
+  tier: z
+    .enum([
+      "free",
+      "foundation",
+      "scholar_plus",
+      "pro",
+      "mastery",
+      "elite",
+      "revision_sprint",
+      "institutional_scholar",
+    ])
+    .optional(),
+  durationDays: z.number().int().min(0).max(3650).nullable().optional(),
   additionalCredits: z.number().int().optional(),
+  bonusLiveCredits: z.number().int().min(0).max(1000).optional(),
+  bonusEssays: z.number().int().min(0).max(5000).optional(),
+  resetUsageCount: z.boolean().optional(),
 });
 
+async function resolveUserIdByEmailOrUuid(identifier: string): Promise<{ userId: string; email?: string }> {
+  const clean = identifier.trim();
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(clean);
+  if (isUuid) {
+    return { userId: clean };
+  }
+
+  const targetEmail = clean.toLowerCase();
+  if (!targetEmail.includes("@")) {
+    throw new Error("Please enter a valid user email address or UUID.");
+  }
+
+  let page = 1;
+  while (page <= 10) {
+    const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage: 200 });
+    if (error) throw new Error(`Auth lookup failed: ${error.message}`);
+    const users = data?.users || [];
+    const found = users.find((u) => (u.email || "").toLowerCase().trim() === targetEmail);
+    if (found) {
+      return { userId: found.id, email: found.email ?? targetEmail };
+    }
+    if (users.length < 200) break;
+    page += 1;
+  }
+
+  throw new Error(`No registered account found for email "${clean}". Ask the user to sign up first.`);
+}
+
 /**
- * Admin-only server function: manages user credits, promotes tiers, or grants bonus Live Examiner credits.
+ * Admin-only server function: promotes/revokes user tier by Email or UUID, sets expiry duration,
+ * grants bonus Live Examiner credits / essays, or resets cycle quota.
  */
 export const adminManageUserCredits = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
@@ -386,23 +432,55 @@ export const adminManageUserCredits = createServerFn({ method: "POST" })
       throw new Error("Unauthorized: Only the platform administrator can manage user credits.");
     }
 
-    if (data.tier) {
-      await assignUserSubscriptionTier(supabaseAdmin, data.targetUserId, data.tier as PlanTier);
+    const rawIdentifier = (data.emailOrId || data.targetUserId || data.userId || "").trim();
+    if (!rawIdentifier) {
+      throw new Error("Please provide a user email or UUID.");
     }
 
-    if (data.additionalCredits && data.additionalCredits !== 0) {
-      await supabaseAdmin.from("ai_usage_log").insert({
-        user_id: data.targetUserId,
-        feature: "admin_credit_grant",
-        model: `credits_${data.additionalCredits > 0 ? "added" : "deducted"}`,
-        prompt_tokens: Math.abs(data.additionalCredits),
-        ok: true,
-        error_message: `Admin granted ${data.additionalCredits} Live Examiner credits`,
+    const resolved = await resolveUserIdByEmailOrUuid(rawIdentifier);
+    const liveBonus = data.bonusLiveCredits ?? data.additionalCredits ?? 0;
+    const essayBonus = data.bonusEssays ?? 0;
+
+    if (data.tier) {
+      const assignRes = await assignUserSubscriptionTier(supabaseAdmin, resolved.userId, data.tier as PlanTier, {
+        durationDays: data.durationDays === 0 ? null : data.durationDays ?? 30,
+        bonusLiveCredits: liveBonus > 0 ? liveBonus : undefined,
+        bonusEssays: essayBonus > 0 ? essayBonus : undefined,
+        resetQuota: data.resetUsageCount ?? true,
+        grantedBy: (context as any).email || "admin",
+        revoked: data.tier === "free",
       });
+      if (!assignRes.success) {
+        throw new Error(assignRes.message);
+      }
+    } else if (liveBonus > 0 || essayBonus > 0 || data.resetUsageCount) {
+      const { getUserSubscriptionDetails } = await import("./subscription.server");
+      const current = await getUserSubscriptionDetails(supabaseAdmin, resolved.userId);
+      await assignUserSubscriptionTier(supabaseAdmin, resolved.userId, current.tier, {
+        bonusLiveCredits: liveBonus > 0 ? liveBonus : undefined,
+        bonusEssays: essayBonus > 0 ? essayBonus : undefined,
+        resetQuota: Boolean(data.resetUsageCount),
+        grantedBy: (context as any).email || "admin",
+      });
+    }
+
+    if (liveBonus !== 0) {
+      try {
+        await supabaseAdmin.from("ai_usage_log").insert({
+          user_id: resolved.userId,
+          feature: "admin_credit_grant",
+          model: `credits_${liveBonus > 0 ? "added" : "deducted"}`,
+          prompt_tokens: Math.abs(liveBonus),
+          ok: true,
+          error_message: `Admin granted ${liveBonus} Live Examiner credits and ${essayBonus} bonus essays`,
+        });
+      } catch {}
     }
 
     return {
       success: true,
-      message: `User ${data.targetUserId.slice(0, 8)} updated successfully.`,
+      userId: resolved.userId,
+      email: resolved.email || null,
+      message: `${resolved.email || resolved.userId.slice(0, 8)} updated${data.tier ? ` → ${data.tier}` : ""}.`,
     };
   });

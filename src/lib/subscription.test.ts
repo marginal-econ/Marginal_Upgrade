@@ -221,4 +221,50 @@ describe("Subscription Details & Entitlements", () => {
     );
     expect(teacherUsed.canGradeEssay).toBe(true);
   });
+
+  it("reverts expired or revoked subscriptions cleanly to Free tier", async () => {
+    const expiredIso = new Date(Date.now() - 60_000).toISOString();
+    const expiredDb = createMockSupabase([
+      {
+        term: "__USER_SUB_user-expired",
+        definition_text: JSON.stringify({ tier: "pro", expiresAt: expiredIso }),
+      },
+    ]);
+    const expiredRes = await getUserSubscriptionDetails(expiredDb, "user-expired", "exp@example.com");
+    expect(expiredRes.isPaid).toBe(false);
+    expect(expiredRes.tier).toBe("free");
+    expect(expiredRes.canUseLiveExaminer).toBe(false);
+
+    const revokedDb = createMockSupabase([
+      {
+        term: "__USER_SUB_user-revoked",
+        definition_text: JSON.stringify({ tier: "elite", revoked: true }),
+      },
+    ]);
+    const revokedRes = await getUserSubscriptionDetails(revokedDb, "user-revoked", "rev@example.com");
+    expect(revokedRes.isPaid).toBe(false);
+    expect(revokedRes.tier).toBe("free");
+    expect(revokedRes.canUseLiveExaminer).toBe(false);
+  });
+
+  it("ignores client-writable user_metadata.tier while honoring admin app_metadata.tier", async () => {
+    const spoofedDb = createMockSupabase([]);
+    const spoofedRes = await getUserSubscriptionDetails(
+      spoofedDb,
+      "user-spoof",
+      "spoof@example.com",
+      { user_metadata: { tier: "elite" } },
+    );
+    expect(spoofedRes.isPaid).toBe(false);
+    expect(spoofedRes.tier).toBe("free");
+
+    const adminClaimRes = await getUserSubscriptionDetails(
+      spoofedDb,
+      "user-appmeta",
+      "paid@example.com",
+      { app_metadata: { tier: "pro" } },
+    );
+    expect(adminClaimRes.isPaid).toBe(true);
+    expect(adminClaimRes.tier).toBe("pro");
+  });
 });

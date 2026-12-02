@@ -13,7 +13,8 @@ import {
 } from "@/integrations/backend/config";
 import type { Database } from "@/integrations/supabase/types";
 import { isMarginalAdmin } from "./auth-admin";
-import { recordCouponUsageInDb } from "./coupon.functions";
+import { evaluateCouponServerSide, recordCouponUsageInDb } from "./coupon.functions";
+import { DEFAULT_PRICING_PLANS } from "./pricing-plans";
 import { assignUserSubscriptionTier, getUserSubscriptionDetails } from "./subscription.server";
 import { TIER_LIMITS, type PlanTier } from "./usage-limits";
 
@@ -356,16 +357,92 @@ export const submitUpiPaymentRequest = createServerFn({ method: "POST" })
     };
   });
 
+async function verifyRazorpaySignature(
+  orderId: string,
+  paymentId: string,
+  signature: string,
+  secret: string,
+): Promise<boolean> {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey(
+    "raw",
+    enc.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sigBuf = await crypto.subtle.sign("HMAC", key, enc.encode(`${orderId}|${paymentId}`));
+  const computedHex = Array.from(new Uint8Array(sigBuf))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+  return computedHex.toLowerCase() === signature.trim().toLowerCase();
+}
+
 /**
- * Standard gateway or sandbox activation.
+ * Hardened subscription activation:
+ *   - Admin test bypass (`isMarginalAdmin`)
+ *   - Server-verified 100%-off voucher/coupon code
+ *   - Cryptographically verified Razorpay HMAC signature (`RAZORPAY_KEY_SECRET`)
+ * Rejects unverified client `isSimulation` / placeholder requests from non-admins!
  */
 export const activateSubscriptionTier = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => ActivateInput.parse(input))
   .handler(async ({ data, context }) => {
     const { userId } = context;
+    const isAdmin = isMarginalAdmin({
+      userId,
+      claims: (context as any).claims,
+      email: (context as any).email,
+    });
+
     const isSchoolTier = data.tier.startsWith("school_");
-    const mappedTier: PlanTier = isSchoolTier ? "elite" : (data.tier as PlanTier);
+    const mappedTier: PlanTier = isSchoolTier
+      ? "elite"
+      : data.tier in TIER_LIMITS && data.tier !== "free"
+        ? (data.tier as PlanTier)
+        : "pro";
+
+    const planConfig = (DEFAULT_PRICING_PLANS as any)[mappedTier];
+    const baseUsd =
+      data.billingCycle === "annual"
+        ? planConfig?.annualPrice ?? 590
+        : planConfig?.monthlyPrice ?? 59;
+
+    // Authorization check: ONLY Admin, 100%-verified coupon grant, or valid Razorpay HMAC signature!
+    let verifiedBy: "admin_grant" | "coupon_100" | "razorpay_hmac" | null = null;
+
+    if (isAdmin && data.isSimulation) {
+      verifiedBy = "admin_grant";
+    } else if (data.couponCode && data.couponCode.trim()) {
+      const couponRes = await evaluateCouponServerSide(data.couponCode, data.tier, baseUsd);
+      if (couponRes.isFreeGrant) {
+        verifiedBy = "coupon_100";
+      }
+    }
+
+    if (!verifiedBy && data.paymentId && data.orderId && data.signature) {
+      let rzpSecret: string | undefined;
+      try {
+        const { readEnv } = await import("@/server/env");
+        rzpSecret = readEnv("RAZORPAY_KEY_SECRET");
+      } catch {}
+      if (!rzpSecret && typeof process !== "undefined") {
+        rzpSecret = process.env?.RAZORPAY_KEY_SECRET;
+      }
+      if (
+        rzpSecret &&
+        (await verifyRazorpaySignature(data.orderId, data.paymentId, data.signature, rzpSecret))
+      ) {
+        verifiedBy = "razorpay_hmac";
+      }
+    }
+
+    if (!verifiedBy) {
+      throw new Error(
+        "Direct activation requires a verified 100% access voucher, verified card payment signature, or Direct UPI UTR approval by the administrator.",
+      );
+    }
 
     // Sync profile details if provided
     try {
@@ -385,11 +462,12 @@ export const activateSubscriptionTier = createServerFn({ method: "POST" })
     // Log the transaction attempt
     try {
       const contactInfo = `[Cust: ${data.fullName || "N/A"} | Ph: ${data.phoneNumber || "N/A"} | Loc: ${data.location || "N/A"} | Sch: ${data.school || "N/A"}]`;
-      const errorMsg = data.utrReference
-        ? `Direct UPI UTR: ${data.utrReference} ${contactInfo}`
-        : data.isSimulation
-          ? `Activated via sandbox instant verification${data.couponCode ? ` (Coupon: ${data.couponCode})` : ""} ${contactInfo}`
-          : `Razorpay payment ID: ${data.paymentId ?? "direct"}${data.couponCode ? ` (Coupon: ${data.couponCode})` : ""} ${contactInfo}`;
+      const errorMsg =
+        verifiedBy === "coupon_100"
+          ? `Activated via 100% voucher (${data.couponCode}) ${contactInfo}`
+          : verifiedBy === "admin_grant"
+            ? `Admin test activation ${contactInfo}`
+            : `Razorpay verified payment ID: ${data.paymentId} ${contactInfo}`;
 
       await supabaseAdmin.from("ai_usage_log").insert({
         user_id: userId,
@@ -402,7 +480,12 @@ export const activateSubscriptionTier = createServerFn({ method: "POST" })
       /* logging failure is non-fatal */
     }
 
-    const result = await assignUserSubscriptionTier(supabaseAdmin, userId, mappedTier);
+    const durationDays = data.billingCycle === "annual" ? 365 : 30;
+    const result = await assignUserSubscriptionTier(supabaseAdmin, userId, mappedTier, {
+      durationDays,
+      grantedBy: verifiedBy,
+      resetQuota: true,
+    });
     if (!result.success) {
       throw new Error(result.message);
     }
@@ -425,9 +508,10 @@ export const activateSubscriptionTier = createServerFn({ method: "POST" })
       success: true,
       tier: data.tier,
       tierName: planName,
+      expiresAt: result.expiresAt ?? null,
       liveExaminerCredits: limits.liveExaminerCredits,
       maxEssays: limits.maxEssaysPerMonth,
-      message: `Congratulations! Your ${planName} is now active with ${limits.liveExaminerCredits} Live Examiner credits.`,
+      message: `Congratulations! Your ${planName} is now active${result.expiresAt ? ` until ${new Date(result.expiresAt).toLocaleDateString()}` : ""}.`,
     };
   });
 
@@ -513,15 +597,7 @@ export const approveUpiPaymentRequest = createServerFn({ method: "POST" })
       throw new Error("Unauthorized: Only the platform administrator can approve payments.");
     }
 
-    // 1. Upgrade user tier and assign credits
-    const isSchoolTier = data.tier.startsWith("school_");
-    const mappedTier: PlanTier = isSchoolTier ? "elite" : (data.tier as PlanTier);
-    const result = await assignUserSubscriptionTier(supabaseAdmin, data.userId, mappedTier);
-    if (!result.success) {
-      throw new Error(result.message);
-    }
-
-    // 2. Update log record in definitions with approved state
+    // 1. Read log record first to check billing cycle (monthly = 30d, annual = 365d)
     const { data: row } = await supabaseAdmin
       .from("definitions")
       .select("id, definition_text")
@@ -533,9 +609,29 @@ export const approveUpiPaymentRequest = createServerFn({ method: "POST" })
       if (row?.definition_text) parsed = JSON.parse(row.definition_text);
     } catch {}
 
+    const durationDays = parsed?.billingCycle === "annual" ? 365 : 30;
+
+    // 2. Upgrade user tier and assign timed expiry + credits
+    const isSchoolTier = data.tier.startsWith("school_");
+    const mappedTier: PlanTier = isSchoolTier
+      ? "elite"
+      : data.tier in TIER_LIMITS && data.tier !== "free"
+        ? (data.tier as PlanTier)
+        : "pro";
+
+    const result = await assignUserSubscriptionTier(supabaseAdmin, data.userId, mappedTier, {
+      durationDays,
+      grantedBy: "admin_upi_approval",
+      resetQuota: true,
+    });
+    if (!result.success) {
+      throw new Error(result.message);
+    }
+
     const updatedPayload = {
       ...parsed,
       status: "approved",
+      expiresAt: result.expiresAt ?? null,
       reviewedAt: new Date().toISOString(),
       reviewedBy: "Marginal Admin",
     };
@@ -554,10 +650,10 @@ export const approveUpiPaymentRequest = createServerFn({ method: "POST" })
       await recordCouponUsageInDb(parsed.couponCode);
     }
 
-    const limits = TIER_LIMITS[data.tier];
+    const limits = TIER_LIMITS[mappedTier];
     return {
       success: true,
-      message: `Payment verified! User upgraded to ${limits.name} (${limits.liveExaminerCredits} Live Examiner credits unlocked).`,
+      message: `Payment verified! User upgraded to ${limits.name} (${limits.liveExaminerCredits} Live Examiner credits unlocked, valid ${durationDays} days).`,
     };
   });
 
@@ -643,8 +739,11 @@ export const revokeUpiPaymentRequest = createServerFn({ method: "POST" })
       throw new Error("Unauthorized: Only the platform administrator can revoke payments.");
     }
 
-    // Reset user to free tier
-    await assignUserSubscriptionTier(supabaseAdmin, data.userId, "free");
+    // Reset user to free tier cleanly with explicit revocation
+    await assignUserSubscriptionTier(supabaseAdmin, data.userId, "free", {
+      revoked: true,
+      grantedBy: "admin_revoke",
+    });
 
     const { data: row } = await supabaseAdmin
       .from("definitions")

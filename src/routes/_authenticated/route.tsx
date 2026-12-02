@@ -81,10 +81,7 @@ function AuthenticatedLayout() {
       ? "teacher"
       : "student";
 
-  const rawTier =
-    ((user.app_metadata as any)?.tier as PlanTier) ||
-    ((user.user_metadata as any)?.tier as PlanTier) ||
-    "free";
+  const rawTier = ((user.app_metadata as any)?.tier as PlanTier) || "free";
   const validTier = (TIER_LIMITS as any)[rawTier] ? rawTier : "free";
   const tierLimits = TIER_LIMITS[validTier as keyof typeof TIER_LIMITS];
 

@@ -36,18 +36,26 @@ export async function getUserSubscriptionDetails(
       canUseLiveExaminer: true,
       mcqFreeDaysRemaining: 365,
       canUseMCQ: true,
+      expiresAt: null,
+      grantedBy: "admin",
     };
   }
 
   // Authoritative server-side database access (uses passed client, with admin fallback)
   const db: SupabaseClient<any, any, any> = supabase ?? supabaseAdmin;
 
-  // 1. Resolve tier from persistent subscription store and claims
+  // 1. Resolve tier from persistent subscription store and admin-only claims
   let activeTier: PlanTier = "free";
   let isTeacher = false;
+  let userQuotaResetAt: string | null = null;
+  let expiresAt: string | null = null;
+  let grantedBy: string | null = null;
+  let bonusEssays = 0;
+  let bonusLiveCredits = 0;
+  let hasExplicitSubRecord = false;
+  let isRevokedOrExpired = false;
 
   // 1a. Check persistent subscription in definitions table (__USER_SUB_<userId>)
-  let userQuotaResetAt: string | null = null;
   try {
     const { data: subRow } = await db
       .from("definitions")
@@ -56,13 +64,31 @@ export async function getUserSubscriptionDetails(
       .maybeSingle();
 
     if (subRow?.definition_text) {
+      hasExplicitSubRecord = true;
       try {
         const parsed = JSON.parse(subRow.definition_text);
-        if (parsed.tier && ["foundation", "scholar_plus", "pro", "mastery", "elite"].includes(parsed.tier)) {
-          activeTier = parsed.tier as PlanTier;
-        }
         if (parsed.quotaResetAt) {
           userQuotaResetAt = parsed.quotaResetAt;
+        }
+        if (typeof parsed.bonusEssays === "number" && Number.isFinite(parsed.bonusEssays)) {
+          bonusEssays = Math.max(0, Math.round(parsed.bonusEssays));
+        }
+        if (typeof parsed.bonusLiveCredits === "number" && Number.isFinite(parsed.bonusLiveCredits)) {
+          bonusLiveCredits = Math.max(0, Math.round(parsed.bonusLiveCredits));
+        }
+        if (typeof parsed.grantedBy === "string") {
+          grantedBy = parsed.grantedBy;
+        }
+        if (typeof parsed.expiresAt === "string" && parsed.expiresAt.trim()) {
+          expiresAt = parsed.expiresAt;
+        }
+
+        const expired = Boolean(expiresAt && new Date(expiresAt).getTime() <= Date.now());
+        if (parsed.revoked === true || parsed.tier === "free" || expired) {
+          activeTier = "free";
+          isRevokedOrExpired = true;
+        } else if (parsed.tier && parsed.tier in TIER_LIMITS && parsed.tier !== "free") {
+          activeTier = parsed.tier as PlanTier;
         }
       } catch {}
     }
@@ -97,8 +123,8 @@ export async function getUserSubscriptionDetails(
     effectiveResetAt = userQuotaResetAt || globalResetAt;
   }
 
-  // 1c. Check approved UPI payment request if not yet set
-  if (activeTier === "free") {
+  // 1c. Legacy fallback: check approved UPI payment request ONLY if no explicit __USER_SUB record exists
+  if (activeTier === "free" && !hasExplicitSubRecord && !isRevokedOrExpired) {
     try {
       const { data: upiLogs } = await db
         .from("definitions")
@@ -112,7 +138,7 @@ export async function getUserSubscriptionDetails(
           if (log.definition_text) {
             try {
               const parsed = JSON.parse(log.definition_text);
-              if (parsed.status === "approved" && parsed.tier && ["foundation", "scholar_plus", "pro", "mastery", "elite"].includes(parsed.tier)) {
+              if (parsed.status === "approved" && parsed.tier && parsed.tier in TIER_LIMITS && parsed.tier !== "free") {
                 activeTier = parsed.tier as PlanTier;
                 break;
               }
@@ -123,10 +149,10 @@ export async function getUserSubscriptionDetails(
     } catch {}
   }
 
-  // 1d. Check claims app_metadata / user_metadata
-  if (activeTier === "free") {
-    const claimTier = userClaims?.app_metadata?.tier || userClaims?.user_metadata?.tier;
-    if (claimTier && ["foundation", "scholar_plus", "pro", "mastery", "elite"].includes(claimTier)) {
+  // 1d. Check admin-only app_metadata.tier (NEVER trust client-editable user_metadata.tier)
+  if (activeTier === "free" && !hasExplicitSubRecord && !isRevokedOrExpired) {
+    const claimTier = userClaims?.app_metadata?.tier;
+    if (claimTier && claimTier in TIER_LIMITS && claimTier !== "free") {
       activeTier = claimTier as PlanTier;
     }
   }
@@ -207,20 +233,22 @@ export async function getUserSubscriptionDetails(
   const isPaid = activeTier !== "free";
 
   let essaysLimit = limits.maxEssaysPerMonth;
-  if (isTeacher) {
-    // Teachers get 3 free trial essay evaluations; paid educator pass gets full tier limits.
-    essaysLimit = isPaid ? limits.maxEssaysPerMonth : FREE_TEACHER_ESSAY_LIMIT;
-  } else if (activeTier === "free") {
+  if (isPaid) {
+    essaysLimit = limits.maxEssaysPerMonth + bonusEssays;
+  } else if (isTeacher) {
+    essaysLimit = FREE_TEACHER_ESSAY_LIMIT;
+  } else {
     essaysLimit = FREE_TIER_ESSAY_LIMIT;
   }
 
   const essaysRemaining = Math.max(0, essaysLimit - essaysGradedCount);
-  const canGradeEssay = true; // Unlimited essay grading enabled for all users (no limitation)
+  // Enforce quota on paid plans; free community tier keeps V10-Lite open on the free app
+  const canGradeEssay = isPaid ? essaysRemaining > 0 : true;
 
-  const allocatedCredits = limits.liveExaminerCredits;
+  const allocatedCredits = limits.liveExaminerCredits + (isPaid ? bonusLiveCredits : 0);
   const remainingCredits = Math.max(0, allocatedCredits - liveCreditsUsed);
-  // Live examiner is strictly for paid accounts with remaining credits (both teachers and students must pay)
-  const canUseLiveExaminer = limits.liveExaminerEnabled && remainingCredits > 0;
+  // Live examiner is strictly for paid accounts with remaining credits
+  const canUseLiveExaminer = isPaid && limits.liveExaminerEnabled && remainingCredits > 0;
 
   let mcqFreeDaysRemaining: number = limits.mcqFreeDays;
   let canUseMCQ = true;
@@ -262,38 +290,102 @@ export async function getUserSubscriptionDetails(
     canUseLiveExaminer,
     mcqFreeDaysRemaining,
     canUseMCQ,
+    expiresAt: isPaid ? expiresAt : null,
+    grantedBy: isPaid ? grantedBy : null,
   };
 }
 
+export interface AssignTierOptions {
+  durationDays?: number | null;
+  expiresAt?: string | null;
+  bonusEssays?: number;
+  bonusLiveCredits?: number;
+  resetQuota?: boolean;
+  grantedBy?: string | null;
+  revoked?: boolean;
+}
+
 /**
- * Assigns or upgrades a subscription tier for a user.
+ * Assigns, updates, or revokes a subscription tier for a user.
  */
 export async function assignUserSubscriptionTier(
   client: SupabaseClient<any, any, any>,
   userId: string,
   tier: PlanTier,
-): Promise<{ success: boolean; message: string }> {
+  options: AssignTierOptions = {},
+): Promise<{ success: boolean; message: string; expiresAt?: string | null }> {
   try {
     const db = supabaseAdmin ?? client;
     const termKey = `__USER_SUB_${userId}`;
-    const payload = JSON.stringify({
-      tier,
-      updatedAt: new Date().toISOString(),
-      quotaResetAt: new Date().toISOString(),
-    });
 
     const { data: existing } = await db
       .from("definitions")
-      .select("id")
+      .select("id, definition_text")
       .eq("term", termKey)
       .maybeSingle();
+
+    let prevParsed: Record<string, any> = {};
+    if (existing?.definition_text) {
+      try {
+        prevParsed = JSON.parse(existing.definition_text) || {};
+      } catch {}
+    }
+
+    const nowIso = new Date().toISOString();
+    const isRevoke = options.revoked === true || tier === "free";
+
+    let computedExpiresAt: string | null = null;
+    if (!isRevoke) {
+      if (options.expiresAt !== undefined) {
+        computedExpiresAt = options.expiresAt;
+      } else if (typeof options.durationDays === "number" && options.durationDays > 0) {
+        computedExpiresAt = new Date(
+          Date.now() + options.durationDays * 24 * 60 * 60 * 1000,
+        ).toISOString();
+      } else if (options.durationDays === null) {
+        computedExpiresAt = null;
+      } else if (typeof prevParsed.expiresAt === "string") {
+        computedExpiresAt = prevParsed.expiresAt;
+      }
+    }
+
+    const quotaResetAt = isRevoke
+      ? nowIso
+      : options.resetQuota === false && prevParsed.quotaResetAt
+        ? prevParsed.quotaResetAt
+        : nowIso;
+
+    const payload = JSON.stringify({
+      tier,
+      updatedAt: nowIso,
+      quotaResetAt,
+      expiresAt: computedExpiresAt,
+      revoked: isRevoke,
+      grantedBy: options.grantedBy ?? prevParsed.grantedBy ?? null,
+      bonusEssays: isRevoke
+        ? 0
+        : Math.max(
+            0,
+            typeof options.bonusEssays === "number"
+              ? options.bonusEssays
+              : Number(prevParsed.bonusEssays) || 0,
+          ),
+      bonusLiveCredits: isRevoke
+        ? 0
+        : Math.max(
+            0,
+            typeof options.bonusLiveCredits === "number"
+              ? options.bonusLiveCredits
+              : Number(prevParsed.bonusLiveCredits) || 0,
+          ),
+    });
 
     if (existing?.id) {
       await db
         .from("definitions")
         .update({
           definition_text: payload,
-          updated_at: new Date().toISOString(),
+          updated_at: nowIso,
         })
         .eq("id", existing.id);
     } else {
@@ -305,17 +397,23 @@ export async function assignUserSubscriptionTier(
       });
     }
 
-    // Also attempt updating user auth app_metadata and user_metadata if accessible
+    // Store tier ONLY in admin-controlled app_metadata (never user-writable user_metadata)
     try {
       await db.auth.admin.updateUserById(userId, {
         app_metadata: { tier },
-        user_metadata: { tier },
       });
     } catch {}
 
+    const expiryText = computedExpiresAt
+      ? ` (valid until ${new Date(computedExpiresAt).toLocaleDateString()})`
+      : "";
+
     return {
       success: true,
-      message: `Successfully updated plan to ${TIER_LIMITS[tier].name}.`,
+      expiresAt: computedExpiresAt,
+      message: isRevoke
+        ? "Access revoked cleanly — user returned to Free Community Edition."
+        : `Successfully updated plan to ${TIER_LIMITS[tier].name}${expiryText}.`,
     };
   } catch (err: any) {
     console.error("Failed to assign subscription tier:", err);

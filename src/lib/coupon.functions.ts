@@ -453,6 +453,61 @@ export const cancelAllCoupons = createServerFn({ method: "POST" })
   });
 
 /**
+ * Authoritative server-side coupon evaluation against USD base price & tier.
+ * Used by payment activation so clients can never forge free upgrades.
+ */
+export async function evaluateCouponServerSide(
+  rawCode: string,
+  tier: string,
+  baseUsdAmount: number,
+): Promise<{
+  code: string;
+  discountPercent: number;
+  isFreeGrant: boolean;
+}> {
+  const cleanCode = normalizeCode(rawCode);
+  if (!cleanCode) {
+    throw new Error("Invalid voucher/coupon code.");
+  }
+
+  const term = `__COUPON_${cleanCode}`;
+  const { data: row, error } = await supabaseAdmin
+    .from("definitions")
+    .select("definition_text")
+    .eq("term", term)
+    .eq("category", "coupon_code")
+    .maybeSingle();
+
+  if (error || !row?.definition_text) {
+    throw new Error(`Coupon code "${cleanCode}" is invalid or does not exist.`);
+  }
+
+  const coupon = JSON.parse(row.definition_text) as CouponRecord;
+  if (!coupon.active) {
+    throw new Error(`Coupon code "${cleanCode}" is inactive.`);
+  }
+  if (coupon.expiresAt && new Date(coupon.expiresAt).getTime() < Date.now()) {
+    throw new Error(`Coupon code "${cleanCode}" has expired.`);
+  }
+  if (coupon.maxUses !== null && coupon.maxUses > 0 && coupon.usedCount >= coupon.maxUses) {
+    throw new Error(`Coupon code "${cleanCode}" has reached its maximum redemption limit.`);
+  }
+  if (coupon.applicableTiers && coupon.applicableTiers.length > 0 && !coupon.applicableTiers.includes(tier)) {
+    throw new Error(`Coupon code "${cleanCode}" is not valid for the selected plan.`);
+  }
+
+  const isFreeGrant =
+    (coupon.type === "percentage" && coupon.value >= 100) ||
+    (coupon.type === "fixed" && coupon.value >= Math.max(baseUsdAmount, 1) * 90);
+
+  return {
+    code: cleanCode,
+    discountPercent: coupon.type === "percentage" ? coupon.value : 0,
+    isFreeGrant,
+  };
+}
+
+/**
  * Helper to record coupon redemption upon completed payment.
  */
 export async function recordCouponUsageInDb(code: string): Promise<void> {

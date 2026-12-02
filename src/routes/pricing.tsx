@@ -1,6 +1,18 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ArrowRight, BookOpen, CheckCircle2, GraduationCap, ShieldCheck, Sparkles, Users } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
+import {
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  Crown,
+  GraduationCap,
+  ShieldCheck,
+  Sparkles,
+  Users,
+  Zap,
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 
 import { AiComparisonSection } from "@/components/marketing/ai-comparison-section";
 import { SiteFooter } from "@/components/marketing/footer";
@@ -8,27 +20,33 @@ import { ThemeToggle } from "@/components/marketing/theme-toggle";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { CurrencySelector } from "@/components/ui/currency-selector";
+import { useCurrency } from "@/hooks/use-currency";
 import { supabase } from "@/integrations/backend/client";
+import { getPlatformPricing } from "@/lib/pricing.functions";
+import { DEFAULT_PRICING_PLANS, FREE_STARTER_TIER, type PricingTierConfig } from "@/lib/pricing-plans";
+import { FREE_PORTAL_URL, PRO_PORTAL_URL } from "@/lib/usage-limits";
+import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/pricing")({
   head: () => ({
     meta: [
-      { title: "100% Free Access — Marginal AI Economics" },
+      { title: "Free & Pro Plans — Marginal AI Economics (Cambridge 9708)" },
       {
         name: "description",
         content:
-          "Marginal AI is 100% Free for all Cambridge International 9708 Economics students and educators. Unlimited AI essay evaluations, Cambridge mark scheme audits, and past-paper MCQ drills.",
+          "Compare Marginal Free Community Edition (V10-Lite Grader, 220 MCQ Past Papers, Data Response) and Marginal Pro (V10-Frontier 9-Channel Grader, Live Examiner, Full Paper Simulator, Chatbot, Diagram CAD Lab & OCR).",
       },
       { name: "robots", content: "index, follow, max-snippet:-1, max-image-preview:large, max-video-preview:-1" },
       { property: "og:site_name", content: "Marginal AI" },
       {
         property: "og:title",
-        content: "100% Free Access — Marginal AI Economics for Cambridge 9708",
+        content: "Free & Marginal Pro Plans — Cambridge 9708 Economics",
       },
       {
         property: "og:description",
         content:
-          "Marginal AI is 100% Free for Cambridge International 9708 Economics students and educators.",
+          "Start free with V10-Lite & 220 MCQ past papers, or unlock Marginal Pro with V10-Frontier, Live Examiner, Full Paper Simulator, and Chatbot.",
       },
       { property: "og:url", content: "https://marginal-econ.com/pricing" },
     ],
@@ -39,6 +57,8 @@ export const Route = createFileRoute("/pricing")({
 
 function PricingPage() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("monthly");
+  const { format } = useCurrency();
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -46,17 +66,41 @@ function PricingPage() {
     });
   }, []);
 
+  const getPricingFn = useServerFn(getPlatformPricing);
+  const pricingQuery = useQuery({
+    queryKey: ["platform-pricing"],
+    queryFn: () => getPricingFn(),
+    staleTime: 30_000,
+  });
+
+  const publicPaidPlans = useMemo(() => {
+    const raw = pricingQuery.data?.plans ?? DEFAULT_PRICING_PLANS;
+    const preferredOrder = ["foundation", "scholar_plus", "pro", "mastery", "elite"];
+    const entries: Array<[string, PricingTierConfig]> = [];
+    for (const key of preferredOrder) {
+      const cfg = raw[key];
+      if (cfg && cfg.isPublic !== false) {
+        entries.push([key, cfg]);
+      }
+    }
+    for (const [key, cfg] of Object.entries(raw)) {
+      if (!preferredOrder.includes(key) && cfg && cfg.isPublic !== false) {
+        entries.push([key, cfg]);
+      }
+    }
+    return entries;
+  }, [pricingQuery.data]);
+
   return (
     <div className="relative min-h-screen bg-background text-foreground">
-      {/* ── Modern Production Navigation Header ── */}
+      {/* ── Navigation Header ── */}
       <header className="sticky top-0 z-40 border-b border-border/80 bg-background/85 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 md:px-8">
-          {/* Brand */}
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 md:px-8 gap-3">
           <div className="flex items-center gap-3">
             <Link to="/" className="group flex items-center gap-2.5">
               <img
                 src="/marginal-m-icon-clean.png"
-                alt="Marginal AI Cambridge Economics 9708 Prep Pricing"
+                alt="Marginal AI Cambridge Economics 9708 Pricing"
                 className="size-8 object-contain transition-transform duration-300 group-hover:-rotate-6"
               />
               <span className="text-base font-bold tracking-tight text-foreground">Marginal</span>
@@ -69,13 +113,15 @@ function PricingPage() {
             </Badge>
           </div>
 
-          {/* Center Links */}
           <nav className="hidden md:flex items-center gap-6 text-xs font-semibold text-muted-foreground">
             <Link to="/" className="hover:text-foreground transition-colors">
               Home
             </Link>
-            <a href="/#tools" className="hover:text-foreground transition-colors">
-              Features
+            <a href={`${FREE_PORTAL_URL}/grade`} className="hover:text-foreground transition-colors">
+              Free App
+            </a>
+            <a href={PRO_PORTAL_URL} className="text-primary hover:underline font-bold transition-colors flex items-center gap-1">
+              <Crown className="size-3.5" /> Marginal Pro
             </a>
             <Link
               to="/teacher-auth"
@@ -87,134 +133,210 @@ function PricingPage() {
             </Link>
           </nav>
 
-          {/* Right Action Buttons */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <CurrencySelector />
             <ThemeToggle className="size-8" />
             {isAuthenticated ? (
               <Button asChild size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold h-8 px-3.5 shadow-xs">
                 <Link to="/dashboard">
-                  Go to Dashboard <ArrowRight className="ml-1.5 size-3.5" />
+                  Dashboard <ArrowRight className="ml-1.5 size-3.5" />
                 </Link>
               </Button>
             ) : (
-              <>
-                <Button asChild variant="ghost" size="sm" className="text-xs h-8 px-3 font-semibold text-muted-foreground hover:text-foreground">
-                  <Link to="/auth">Sign In</Link>
-                </Button>
-                <Button asChild size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold h-8 px-3.5 shadow-xs">
-                  <Link to="/auth">
-                    Get Started Free <ArrowRight className="ml-1.5 size-3.5" />
-                  </Link>
-                </Button>
-              </>
+              <Button asChild size="sm" className="bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-semibold h-8 px-3.5 shadow-xs">
+                <Link to="/auth">
+                  Sign In <ArrowRight className="ml-1.5 size-3.5" />
+                </Link>
+              </Button>
             )}
           </div>
         </div>
       </header>
 
-      <main className="py-12 space-y-16">
-        {/* ── Hero Free Community Section ── */}
-        <section className="mx-auto max-w-5xl px-4 text-center space-y-6">
-          <Badge className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-3.5 py-1 text-xs font-semibold">
-            <Sparkles className="size-3.5 mr-1.5" /> 100% Free Community Edition
+      <main className="py-12 space-y-14">
+        {/* ── Hero Section ── */}
+        <section className="mx-auto max-w-5xl px-4 text-center space-y-5">
+          <Badge className="bg-primary/10 text-primary border border-primary/25 px-3.5 py-1 text-xs font-semibold">
+            <Crown className="size-3.5 mr-1.5" /> Free Core + Dedicated Marginal Pro Suite
           </Badge>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-foreground">
-            Complete Cambridge 9708 Access. <br className="hidden sm:inline" />
-            <span className="text-primary">Zero Paywalls. 100% Free.</span>
+            Start Free. Upgrade to{" "}
+            <span className="text-primary">Marginal Pro</span> for A* Mastery.
           </h1>
 
           <p className="mx-auto max-w-2xl text-sm sm:text-base text-muted-foreground leading-relaxed">
-            We believe every Cambridge Economics student and educator should have unrestricted access to gold-standard marking, syllabus grounding, and past exam analytics. All core features are open immediately upon sign up.
+            Our Free app keeps V10-Lite grading, all 220 MCQ past papers, and Data Response open for every Cambridge 9708 candidate. Upgrade to our dedicated <strong>Marginal Pro</strong> workspace to unlock <strong>V10-Frontier (9-Channel Max Grader)</strong>, <strong>Full Paper Simulator</strong>, <strong>Live Examiner</strong>, <strong>Chatbot</strong>, <strong>Diagram CAD Lab</strong>, and <strong>Real-World Examples</strong>.
           </p>
 
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-4">
-            <Button asChild size="lg" className="bg-primary hover:bg-primary/90 text-primary-foreground px-6 font-semibold shadow-md">
-              <Link to={isAuthenticated ? "/grade" : "/auth"}>
-                {isAuthenticated ? "Open Essay Grader" : "Sign Up Free & Start Marking"} <ArrowRight className="ml-2 size-4" />
-              </Link>
-            </Button>
-            <Button asChild variant="outline" size="lg" className="px-6 font-semibold">
-              <Link to={isAuthenticated ? "/mcq-live" : "/auth"}>
-                Practice MCQ Papers
-              </Link>
-            </Button>
-          </div>
-
-          <div className="pt-4 flex flex-wrap items-center justify-center gap-3 sm:gap-6 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="size-4 text-emerald-500" /> No credit card required
-            </span>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="size-4 text-emerald-500" /> Unlimited essay evaluations
-            </span>
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="size-4 text-emerald-500" /> Immediate instant access
-            </span>
+          {/* Billing Cycle Toggle */}
+          <div className="flex items-center justify-center pt-2">
+            <div className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 p-1 text-xs font-semibold">
+              <button
+                type="button"
+                onClick={() => setBillingCycle("monthly")}
+                className={cn(
+                  "rounded-full px-4 py-1.5 transition-all cursor-pointer",
+                  billingCycle === "monthly"
+                    ? "bg-background text-foreground shadow-xs font-bold"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                Monthly
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle("annual")}
+                className={cn(
+                  "rounded-full px-4 py-1.5 transition-all cursor-pointer flex items-center gap-1.5",
+                  billingCycle === "annual"
+                    ? "bg-primary text-primary-foreground shadow-xs font-bold"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <span>Annual</span>
+                <Badge className="bg-emerald-500 text-white text-[10px] px-1.5 py-0">Save 17%</Badge>
+              </button>
+            </div>
           </div>
         </section>
 
-        {/* ── Feature Cards ── */}
-        <section className="mx-auto max-w-6xl px-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          <Card className="border-border/80 bg-card/60 backdrop-blur-sm">
-            <CardContent className="p-6 space-y-3">
-              <div className="size-10 rounded-lg bg-emerald-500/10 text-emerald-500 flex items-center justify-center font-bold">
-                <Sparkles className="size-5" />
+        {/* ── Free Tier vs Live Paid Tiers Grid ── */}
+        <section className="mx-auto max-w-7xl px-4 space-y-6">
+          {/* Free Tier Banner Card */}
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/[0.05] p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+            <div className="space-y-2 max-w-3xl">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-xs font-bold">
+                  Free App · {FREE_STARTER_TIER.name}
+                </Badge>
+                <span className="text-xs text-muted-foreground font-mono">{FREE_PORTAL_URL.replace("https://", "")}</span>
               </div>
-              <h3 className="font-bold text-base text-foreground">Cambridge Essay Grader</h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Full AO1 Knowledge, AO2 Analysis, and AO3 Evaluation scoring strictly grounded in official Cambridge mark schemes and examiner reports.
+              <h2 className="text-lg sm:text-xl font-bold text-foreground">
+                $0 / Forever Free Core Access
+              </h2>
+              <p className="text-xs sm:text-sm text-muted-foreground">
+                Includes <strong>V10-Lite Essay Grader</strong> (auto-tariff + sanitized diagrams), <strong>220 Past Paper MCQs</strong> with instant scoring, <strong>Data Response Grader</strong>, and Cambridge Definitions &amp; Showcase.
               </p>
-              <Badge variant="secondary" className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                Unlimited Free
-              </Badge>
-            </CardContent>
-          </Card>
+            </div>
+            <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
+              <Button asChild variant="outline" className="font-semibold text-xs h-10 px-4">
+                <Link to={isAuthenticated ? "/grade" : "/auth"}>
+                  Continue Free <ArrowRight className="ml-1.5 size-3.5" />
+                </Link>
+              </Button>
+              <Button asChild className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs h-10 px-4">
+                <a href={PRO_PORTAL_URL}>
+                  <Crown className="mr-1.5 size-3.5" /> Visit Marginal Pro Portal
+                </a>
+              </Button>
+            </div>
+          </div>
 
-          <Card className="border-border/80 bg-card/60 backdrop-blur-sm">
-            <CardContent className="p-6 space-y-3">
-              <div className="size-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center font-bold">
-                <BookOpen className="size-5" />
-              </div>
-              <h3 className="font-bold text-base text-foreground">Past Paper MCQ Library</h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Complete past paper catalog from 2017 to latest series with crisp PDF canvas, interactive answer panels, and micro vs macro performance analytics.
-              </p>
-              <Badge variant="secondary" className="text-[11px] font-semibold text-primary">
-                Full Library Free
-              </Badge>
-            </CardContent>
-          </Card>
+          {/* Paid Plans Grid */}
+          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+            {publicPaidPlans.map(([tierKey, plan]) => {
+              const priceUsd = billingCycle === "annual" ? plan.annualEquivalentMonthly : plan.monthlyPrice;
+              const isPopular = tierKey === "pro";
+              return (
+                <Card
+                  key={tierKey}
+                  className={cn(
+                    "flex flex-col justify-between border transition-all",
+                    isPopular
+                      ? "border-primary shadow-lg ring-1 ring-primary/30 bg-card"
+                      : "border-border/80 bg-card/70 hover:border-primary/40",
+                  )}
+                >
+                  <CardContent className="p-6 space-y-5 flex-1 flex flex-col">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="font-bold text-lg text-foreground">{plan.name}</h3>
+                        {plan.badge && (
+                          <Badge
+                            variant={isPopular ? "default" : "secondary"}
+                            className="text-[10px] font-bold shrink-0"
+                          >
+                            {plan.badge}
+                          </Badge>
+                        )}
+                      </div>
+                      <p className="text-xs text-muted-foreground leading-relaxed">{plan.tagline}</p>
+                    </div>
 
-          <Card className="border-border/80 bg-card/60 backdrop-blur-sm">
-            <CardContent className="p-6 space-y-3">
-              <div className="size-10 rounded-lg bg-purple-500/10 text-purple-500 flex items-center justify-center font-bold">
-                <Users className="size-5" />
-              </div>
-              <h3 className="font-bold text-base text-foreground">Classroom &amp; Cohorts</h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Teachers can create classes, assign real past-paper essay questions, review automated AI grading, and export full gradebooks.
-              </p>
-              <Badge variant="secondary" className="text-[11px] font-semibold text-purple-600 dark:text-purple-400">
-                Free for Teachers &amp; Schools
-              </Badge>
-            </CardContent>
-          </Card>
+                    <div className="space-y-1 border-y border-border/60 py-4">
+                      <div className="flex items-baseline gap-1.5">
+                        <span className="text-3xl font-extrabold tracking-tight text-foreground">
+                          {format(priceUsd)}
+                        </span>
+                        <span className="text-xs text-muted-foreground">/ month</span>
+                      </div>
+                      {billingCycle === "annual" && (
+                        <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
+                          Billed {format(plan.annualPrice)} / year (Save {plan.savePct}%)
+                        </p>
+                      )}
+                      <div className="pt-1 flex flex-wrap gap-2 text-[11px] font-mono text-muted-foreground">
+                        <span className="rounded bg-muted px-2 py-0.5 font-semibold text-foreground">
+                          {plan.essaysPerMonth} V10-Frontier Essays/mo
+                        </span>
+                        <span className="rounded bg-muted px-2 py-0.5 font-semibold text-foreground">
+                          {plan.liveCredits} Live Examiner Credits
+                        </span>
+                      </div>
+                    </div>
 
-          <Card className="border-border/80 bg-card/60 backdrop-blur-sm">
-            <CardContent className="p-6 space-y-3">
-              <div className="size-10 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center font-bold">
-                <ShieldCheck className="size-5" />
-              </div>
-              <h3 className="font-bold text-base text-foreground">Syllabus Grounding &amp; RAG</h3>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                Ingested official Cambridge 9708 definitions, command words, topic breakdowns, and model exemplars for rigorous revision.
-              </p>
-              <Badge variant="secondary" className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                100% Free
-              </Badge>
-            </CardContent>
-          </Card>
+                    <ul className="space-y-2 text-xs text-muted-foreground flex-1">
+                      <li className="flex items-start gap-2 text-foreground font-medium">
+                        <Zap className="size-3.5 text-primary shrink-0 mt-0.5" />
+                        <span>Full access to dedicated Marginal Pro workspace (`marginal-pro`)</span>
+                      </li>
+                      {plan.features.slice(0, 6).map((feat, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0 mt-0.5" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+
+                    <Button
+                      asChild
+                      size="lg"
+                      className={cn(
+                        "w-full font-bold text-xs h-10 mt-2",
+                        isPopular
+                          ? "bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm"
+                          : "bg-foreground text-background hover:opacity-90",
+                      )}
+                    >
+                      <Link
+                        to="/payment"
+                        search={{
+                          tier: tierKey,
+                          cycle: billingCycle,
+                          role: "student",
+                        }}
+                      >
+                        Choose {plan.name} <ArrowRight className="ml-1.5 size-3.5" />
+                      </Link>
+                    </Button>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+
+          <div className="rounded-xl border border-border/70 bg-muted/30 p-4 flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="size-4 text-emerald-500 shrink-0" />
+              <span>
+                Instant Direct UPI (QR / GPay / PhonePe) verification &amp; 100% access vouchers supported · Administrators retain free unlimited Pro access.
+              </span>
+            </div>
+            <Link to="/payment" className="text-primary font-semibold hover:underline flex items-center gap-1">
+              Open Payment Portal <ArrowRight className="size-3.5" />
+            </Link>
+          </div>
         </section>
 
         <AiComparisonSection />

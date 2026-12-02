@@ -47,7 +47,7 @@ import {
 import { getPlatformPricing } from "@/lib/pricing.functions";
 import { DEFAULT_PRICING_PLANS } from "@/lib/pricing-plans";
 import { getMe } from "@/lib/account.functions";
-import { TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
+import { PRO_PORTAL_URL, TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
 import { cn, copyTextToClipboard } from "@/lib/utils";
 import { useCurrency } from "@/hooks/use-currency";
 import { CurrencySelector } from "@/components/ui/currency-selector";
@@ -262,39 +262,6 @@ function PaymentPortalPage() {
     }
   }, [meQuery.data]);
 
-  return (
-    <div className="relative min-h-screen bg-background text-foreground flex items-center justify-center p-4">
-      <div className="max-w-md w-full rounded-2xl border border-border bg-card p-6 sm:p-8 text-center space-y-5 shadow-xl">
-        <div className="size-14 rounded-2xl bg-emerald-500/10 text-emerald-500 mx-auto flex items-center justify-center border border-emerald-500/25">
-          <Sparkles className="size-7" />
-        </div>
-        <div className="space-y-2">
-          <Badge className="bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-xs font-bold">
-            100% Free Community Access Active
-          </Badge>
-          <h1 className="text-2xl font-bold tracking-tight text-foreground">
-            No Payment Required
-          </h1>
-          <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-            All payments and pricing plans are currently locked and disabled. Marginal is open 100% free with unlimited Cambridge 9708 essay evaluations, past papers, and classroom cohorts for all students and educators.
-          </p>
-        </div>
-        <div className="pt-2 flex flex-col gap-2.5">
-          <Button asChild className="w-full bg-primary hover:bg-primary/90 text-primary-foreground font-semibold">
-            <Link to="/grade">
-              <PenLine className="mr-2 size-4" /> Go to Essay Grader
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="w-full">
-            <Link to="/dashboard">
-              Go to Dashboard
-            </Link>
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-
   const isExplicitStudent =
     search.role === "student" ||
     search.audience === "student" ||
@@ -417,6 +384,14 @@ function PaymentPortalPage() {
   const payableAmount = Math.max(0, finalBasePrice - discountAmount);
   // Alias for backward compatibility with existing component references
   const finalPrice = payableAmount;
+
+  const baseAmountInr = convertFromUsd(baseAmountUsd, "INR");
+  const inrDiscount = !appliedCoupon
+    ? 0
+    : appliedCoupon.type === "percentage"
+      ? Math.round((baseAmountInr * appliedCoupon.value) / 100)
+      : Math.min(appliedCoupon.value, baseAmountInr);
+  const inrPayableAmount = Math.max(0, baseAmountInr - inrDiscount);
 
   const handleApplyCoupon = async (codeToTry?: string) => {
     const code = (codeToTry ?? couponInput).trim();
@@ -720,7 +695,7 @@ function PaymentPortalPage() {
         data: {
           tier: selectedTier,
           billingCycle: cycle,
-          amount: finalPrice,
+          amount: Math.max(1, inrPayableAmount),
           utrReference: cleanUtr,
           couponCode: appliedCoupon?.code,
           fullName: fullName.trim(),
@@ -860,15 +835,20 @@ function PaymentPortalPage() {
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Essays Remaining: <strong className="text-foreground">{meQuery.data?.subscription?.essaysLimit === 9999 ? "Unlimited" : `${meQuery.data?.subscription?.essaysRemaining} / ${meQuery.data?.subscription?.essaysLimit}`}</strong> · Evaluation Credits: <strong className="text-foreground">{meQuery.data?.subscription?.liveExaminerCredits}</strong>
+                    {meQuery.data?.subscription?.expiresAt && (
+                      <> · Valid until <strong className="text-foreground">{new Date(meQuery.data.subscription.expiresAt).toLocaleDateString()}</strong></>
+                    )}
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Button asChild size="sm" className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
-                  <Link to="/grade">Start Essay Grading</Link>
+                  <a href={`${PRO_PORTAL_URL}/dashboard`}>
+                    Open Marginal Pro <ArrowRight className="ml-1 size-3.5" />
+                  </a>
                 </Button>
                 <Button asChild variant="outline" size="sm" className="h-8 text-xs">
-                  <Link to="/grade">Grade Essay</Link>
+                  <Link to="/grade">Essay Grader</Link>
                 </Button>
               </div>
             </div>
@@ -1638,7 +1618,25 @@ function PaymentPortalPage() {
                   </div>
 
                   {/* Checkout Action Area */}
-                  {paymentMethod === "razorpay" ? (
+                  {appliedCoupon && finalPrice === 0 ? (
+                    <div className="space-y-3 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-4 text-center">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+                        <CheckCircle2 className="size-3.5" /> 100% Voucher Applied ({appliedCoupon.code})
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        Your voucher covers 100% of this plan. Activate your Marginal Pro subscription immediately below.
+                      </p>
+                      <Button
+                        type="button"
+                        disabled={isProcessing}
+                        onClick={() => handleActivation(false)}
+                        className="w-full h-11 text-xs sm:text-sm font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md cursor-pointer gap-2"
+                      >
+                        <Sparkles className="size-4" />
+                        {isProcessing ? "Activating Pro Access..." : "Activate Marginal Pro Immediately"}
+                      </Button>
+                    </div>
+                  ) : paymentMethod === "razorpay" ? (
                     <div className="space-y-4 rounded-xl border border-amber-500/30 bg-gradient-to-b from-amber-500/[0.08] to-amber-500/[0.02] p-4 sm:p-5 text-center shadow-xs">
                       <div className="relative mx-auto size-14 flex items-center justify-center">
                         <span className="absolute inset-0 rounded-2xl bg-amber-500/20 animate-ping opacity-35" />
@@ -1690,16 +1688,18 @@ function PaymentPortalPage() {
                           Pay via Direct UPI (Instant GPay / QR) →
                         </Button>
 
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleActivation(true)}
-                          disabled={isProcessing}
-                          className="text-[11px] text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer mt-1"
-                        >
-                          <Sparkles className="size-3 text-amber-500" />
-                          Instant Sandbox Testing Access
-                        </Button>
+                        {meQuery.data?.isAdmin && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleActivation(true)}
+                            disabled={isProcessing}
+                            className="text-[11px] text-muted-foreground hover:text-foreground gap-1.5 cursor-pointer mt-1"
+                          >
+                            <Sparkles className="size-3 text-amber-500" />
+                            Admin Test Activation
+                          </Button>
+                        )}
                       </div>
                     </div>
                   ) : (
@@ -1716,21 +1716,21 @@ function PaymentPortalPage() {
                       {/* 1-Tap Mobile Launch button for phones */}
                       <div className="sm:hidden pt-1">
                         <a
-                          href={`upi://pay?pa=${encodeURIComponent(merchantUpi)}&pn=${encodeURIComponent("Marginal Economics")}&am=${finalPrice}&cu=INR`}
+                          href={`upi://pay?pa=${encodeURIComponent(merchantUpi)}&pn=${encodeURIComponent("Marginal Economics")}&am=${inrPayableAmount}&cu=INR`}
                           className="flex w-full items-center justify-center gap-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white py-2.5 px-3 text-xs font-bold shadow-sm transition-all text-center"
                         >
                           <Smartphone className="size-4 shrink-0" />
                           <span>Tap to Open in UPI App (GPay / PhonePe)</span>
                         </a>
                         <p className="text-[10px] text-center text-muted-foreground mt-1">
-                          Opens your phone's UPI app with the exact ₹{finalPrice.toLocaleString()} pre-filled.
+                          Opens your phone's UPI app with the exact ₹{inrPayableAmount.toLocaleString()} pre-filled.
                         </p>
                       </div>
 
                       <div className="flex flex-col sm:flex-row items-center sm:items-start text-center sm:text-left gap-3.5 pt-1">
                         <div className="size-28 sm:size-24 shrink-0 rounded-lg border border-border bg-white p-1.5 shadow-xs flex items-center justify-center mx-auto sm:mx-0">
                           <img
-                            src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(`upi://pay?pa=${merchantUpi}&pn=Marginal%20Economics&am=${finalPrice}&cu=INR`)}`}
+                            src={`https://api.qrserver.com/v1/create-qr-code/?size=120x120&data=${encodeURIComponent(`upi://pay?pa=${merchantUpi}&pn=Marginal%20Economics&am=${inrPayableAmount}&cu=INR`)}`}
                             alt="UPI Payment QR Code"
                             className="size-full object-contain"
                           />
@@ -1753,7 +1753,7 @@ function PaymentPortalPage() {
                             </Button>
                           </div>
                           <p className="text-[11px] text-muted-foreground">
-                            Amount: <strong className="text-foreground font-bold">{currency === "INR" ? `₹${finalPrice.toLocaleString()}` : `${meta.symbol}${finalPrice.toLocaleString()} (₹${convertFromUsd(baseAmountUsd, "INR").toLocaleString()})`}</strong>
+                            Amount: <strong className="text-foreground font-bold">{currency === "INR" ? `₹${inrPayableAmount.toLocaleString()}` : `${meta.symbol}${finalPrice.toLocaleString()} (₹${inrPayableAmount.toLocaleString()})`}</strong>
                           </p>
                         </div>
                       </div>
