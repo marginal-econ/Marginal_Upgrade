@@ -102,7 +102,7 @@ export const FREE_PORTAL_URL = "https://app.marginal-econ.workers.dev";
 export const PRO_PORTAL_URL = "https://marginal-pro.marginal-econ.workers.dev";
 
 export const PAID_PRO_ACCESS_REQUIRED_MESSAGE =
-  "Marginal Pro requires an active paid subscription. Complete checkout via Direct UPI or redeem a voucher, or continue using free study tools on app.marginal.";
+  "This Marginal Pro feature requires an active paid subscription. Complete checkout via Direct UPI or redeem an access voucher inside the app.";
 
 export interface UserSubscriptionDetails {
   tier: PlanTier;

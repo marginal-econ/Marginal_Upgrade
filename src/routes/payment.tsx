@@ -47,7 +47,7 @@ import {
 import { getPlatformPricing } from "@/lib/pricing.functions";
 import { DEFAULT_PRICING_PLANS } from "@/lib/pricing-plans";
 import { getMe } from "@/lib/account.functions";
-import { PRO_PORTAL_URL, TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
+import { TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
 import { cn, copyTextToClipboard } from "@/lib/utils";
 import { useCurrency } from "@/hooks/use-currency";
 import { CurrencySelector } from "@/components/ui/currency-selector";
@@ -250,7 +250,7 @@ function PaymentPortalPage() {
     queryFn: () => fetchMe(),
   });
 
-  // Prefill user details if already available
+  // Prefill user details and auto-sync active plan if Admin approves a pending UPI request
   useEffect(() => {
     if (meQuery.data) {
       if (!fullName && meQuery.data.fullName) {
@@ -261,6 +261,13 @@ function PaymentPortalPage() {
       }
     }
   }, [meQuery.data]);
+
+  useEffect(() => {
+    const polledTier = configQuery.data?.currentTier;
+    if (polledTier && polledTier !== "free" && meQuery.data && !meQuery.data.subscription?.isPaid) {
+      void queryClient.invalidateQueries({ queryKey: ["me"] });
+    }
+  }, [configQuery.data?.currentTier, meQuery.data, queryClient]);
 
   const isExplicitStudent =
     search.role === "student" ||
@@ -843,9 +850,12 @@ function PaymentPortalPage() {
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <Button asChild size="sm" className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
-                  <a href={`${PRO_PORTAL_URL}/dashboard`}>
-                    Open Marginal Pro <ArrowRight className="ml-1 size-3.5" />
-                  </a>
+                  <Link to="/full-paper">
+                    Open Full Paper Simulator <ArrowRight className="ml-1 size-3.5" />
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+                  <Link to="/dashboard">Dashboard</Link>
                 </Button>
                 <Button asChild variant="outline" size="sm" className="h-8 text-xs">
                   <Link to="/grade">Essay Grader</Link>

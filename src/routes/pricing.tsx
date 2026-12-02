@@ -25,7 +25,6 @@ import { useCurrency } from "@/hooks/use-currency";
 import { supabase } from "@/integrations/backend/client";
 import { getPlatformPricing } from "@/lib/pricing.functions";
 import { DEFAULT_PRICING_PLANS, FREE_STARTER_TIER, type PricingTierConfig } from "@/lib/pricing-plans";
-import { FREE_PORTAL_URL, PRO_PORTAL_URL } from "@/lib/usage-limits";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/pricing")({
@@ -117,12 +116,15 @@ function PricingPage() {
             <Link to="/" className="hover:text-foreground transition-colors">
               Home
             </Link>
-            <a href={`${FREE_PORTAL_URL}/grade`} className="hover:text-foreground transition-colors">
-              Free App
-            </a>
-            <a href={PRO_PORTAL_URL} className="text-primary hover:underline font-bold transition-colors flex items-center gap-1">
+            <Link to={isAuthenticated ? "/grade" : "/auth"} className="hover:text-foreground transition-colors">
+              Free Practice
+            </Link>
+            <Link
+              to={isAuthenticated ? "/full-paper" : "/payment"}
+              className="text-primary hover:underline font-bold transition-colors flex items-center gap-1"
+            >
               <Crown className="size-3.5" /> Marginal Pro
-            </a>
+            </Link>
             <Link
               to="/teacher-auth"
               search={{ tab: "signin" }}
@@ -166,7 +168,7 @@ function PricingPage() {
           </h1>
 
           <p className="mx-auto max-w-2xl text-sm sm:text-base text-muted-foreground leading-relaxed">
-            Our Free app keeps V10-Lite grading, all 220 MCQ past papers, and Data Response open for every Cambridge 9708 candidate. Upgrade to our dedicated <strong>Marginal Pro</strong> workspace to unlock <strong>V10-Frontier (9-Channel Max Grader)</strong>, <strong>Full Paper Simulator</strong>, <strong>Live Examiner</strong>, <strong>Chatbot</strong>, <strong>Diagram CAD Lab</strong>, and <strong>Real-World Examples</strong>.
+            Every account starts free with V10-Lite grading, Handwriting OCR, all 220 MCQ past papers, and Data Response. Upgrade inside the same workspace to unlock <strong>V10-Frontier (9-Channel Max Grader)</strong>, <strong>Full Paper Simulator</strong>, <strong>Live Examiner</strong>, <strong>Marginal Tutor Chatbot</strong>, <strong>Diagram CAD Lab</strong>, and <strong>Real-World Examples</strong>.
           </p>
 
           {/* Billing Cycle Toggle */}
@@ -208,15 +210,15 @@ function PricingPage() {
             <div className="space-y-2 max-w-3xl">
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 text-xs font-bold">
-                  Free App · {FREE_STARTER_TIER.name}
+                  Free Forever · {FREE_STARTER_TIER.name}
                 </Badge>
-                <span className="text-xs text-muted-foreground font-mono">{FREE_PORTAL_URL.replace("https://", "")}</span>
+                <span className="text-xs text-muted-foreground font-mono">Included with every account</span>
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-foreground">
                 $0 / Forever Free Core Access
               </h2>
               <p className="text-xs sm:text-sm text-muted-foreground">
-                Includes <strong>V10-Lite Essay Grader</strong> (auto-tariff + sanitized diagrams), <strong>220 Past Paper MCQs</strong> with instant scoring, <strong>Data Response Grader</strong>, and Cambridge Definitions &amp; Showcase.
+                Includes <strong>V10-Lite Essay Grader</strong> + <strong>Handwriting Vision OCR</strong>, <strong>220 Past Paper MCQs</strong> with instant scoring, <strong>Data Response Grader</strong>, Sample Essay Generator, and Cambridge Definitions &amp; Showcase.
               </p>
             </div>
             <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
@@ -226,9 +228,9 @@ function PricingPage() {
                 </Link>
               </Button>
               <Button asChild className="bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-xs h-10 px-4">
-                <a href={PRO_PORTAL_URL}>
-                  <Crown className="mr-1.5 size-3.5" /> Visit Marginal Pro Portal
-                </a>
+                <Link to={isAuthenticated ? "/full-paper" : "/payment"}>
+                  <Crown className="mr-1.5 size-3.5" /> Open Pro Suite
+                </Link>
               </Button>
             </div>
           </div>
@@ -289,7 +291,7 @@ function PricingPage() {
                     <ul className="space-y-2 text-xs text-muted-foreground flex-1">
                       <li className="flex items-start gap-2 text-foreground font-medium">
                         <Zap className="size-3.5 text-primary shrink-0 mt-0.5" />
-                        <span>Full access to dedicated Marginal Pro workspace (`marginal-pro`)</span>
+                        <span>Unlocks V10-Frontier, Full Paper Simulator, Live Examiner &amp; Tutor right in-app</span>
                       </li>
                       {plan.features.slice(0, 6).map((feat, idx) => (
                         <li key={idx} className="flex items-start gap-2">

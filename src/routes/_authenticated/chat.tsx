@@ -39,6 +39,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 
 import { ChatQuizCard } from "@/components/app/chat-quiz-card";
+import { ProFeatureGate } from "@/components/app/pro-feature-gate";
 import { EconMarkdown, renderInlineFormatting } from "@/components/app/econ-markdown";
 import { EconomicsDiagram } from "@/components/diagrams/economics-diagram";
 import { Badge } from "@/components/ui/badge";
@@ -89,7 +90,15 @@ export const Route = createFileRoute("/_authenticated/chat")({
       },
     ],
   }),
-  component: MarginalTutorPage,
+  component: () => (
+    <ProFeatureGate
+      featureName="Marginal Tutor Chatbot"
+      featureTag="Marginal Pro · Grounded 9708 AI Tutor"
+      description="Ask any AS or A Level Economics (9708) question and receive mark-scheme-grounded explanations, interactive curve diagrams, real-world evidence, and MCQ drills."
+    >
+      <MarginalTutorPage />
+    </ProFeatureGate>
+  ),
 });
 
 interface ChatMessageItem {

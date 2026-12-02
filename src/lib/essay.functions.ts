@@ -16,8 +16,6 @@ export const generateModelEssay = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => EssayInput.parse(input))
   .handler(async ({ data, context }) => {
-    const { requirePaidProAccess } = await import("./pro-guard.server");
-    await requirePaidProAccess(context);
     const { supabase, userId } = context;
     const { generatePerfectEssay } = await import("./essay/generator.server");
 
@@ -65,8 +63,6 @@ export const generateEssayQuestionAI = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => GenerateQuestionInput.parse(input))
   .handler(async ({ data, context }) => {
-    const { requirePaidProAccess } = await import("./pro-guard.server");
-    await requirePaidProAccess(context);
     const { supabase, userId } = context;
     const { generateEssayQuestion } = await import("./essay/question-generator.server");
 

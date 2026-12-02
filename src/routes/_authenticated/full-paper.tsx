@@ -33,6 +33,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
+import { ProFeatureGate } from "@/components/app/pro-feature-gate";
 import { MarkBreakdown } from "@/components/app/mark-breakdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -89,7 +90,15 @@ export const Route = createFileRoute("/_authenticated/full-paper")({
       },
     ],
   }),
-  component: FullPaperSimulatorPage,
+  component: () => (
+    <ProFeatureGate
+      featureName="Full Paper Simulator"
+      featureTag="Marginal Pro · 90-Mark Exam Mock"
+      description="Complete timed Cambridge 9708 mocks (AS Paper 2 + Paper 1 or A Level Paper 4 + Paper 3) featuring official PDF inserts, side-by-side 30-question OMR bubble sheets, V10-Frontier 9-channel marking, and predicted Cambridge grades."
+    >
+      <FullPaperSimulatorPage />
+    </ProFeatureGate>
+  ),
 });
 
 type McqChoice = "A" | "B" | "C" | "D";

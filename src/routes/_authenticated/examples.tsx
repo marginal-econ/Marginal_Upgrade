@@ -17,6 +17,7 @@ import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
+import { ProFeatureGate } from "@/components/app/pro-feature-gate";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,7 +49,15 @@ export const Route = createFileRoute("/_authenticated/examples")({
       },
     ],
   }),
-  component: ExamplesBankPage,
+  component: () => (
+    <ProFeatureGate
+      featureName="Real-World Examples Bank"
+      featureTag="Marginal Pro · AO2 & AO3 Evidence"
+      description="Browse curated real-world microeconomic, macroeconomic, and international trade case studies with ready-to-use AO2 chains and AO3 evaluation pivots."
+    >
+      <ExamplesBankPage />
+    </ProFeatureGate>
+  ),
 });
 
 const SAMPLE_PROMPTS = [

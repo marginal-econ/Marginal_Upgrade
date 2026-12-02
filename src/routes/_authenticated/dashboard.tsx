@@ -702,6 +702,7 @@ export function DashboardPage() {
     );
   }
 
+  const isPaidPlan = Boolean(me.data?.isAdmin || me.data?.subscription?.isPaid);
   const recentEssays = essayList.slice(0, 3);
   const recentMcqs = (mcqSummary.data?.recentAttempts ?? []).slice(0, 3);
 
@@ -733,6 +734,19 @@ export function DashboardPage() {
                 >
                   Cambridge 9708
                 </Badge>
+                {isPaidPlan ? (
+                  <Badge className="bg-primary/15 text-primary border-primary/30 text-[10px] font-mono font-bold">
+                    {me.data?.isAdmin ? "Admin · V10-Frontier" : `${me.data?.subscription?.tierName ?? "Pro"} · V10-Frontier`}
+                  </Badge>
+                ) : (
+                  <Link
+                    to="/payment"
+                    search={{ tier: "pro", cycle: "monthly" }}
+                    className="inline-flex items-center gap-1 rounded-full bg-primary/10 hover:bg-primary/20 border border-primary/30 px-2.5 py-0.5 text-[10px] font-mono font-bold text-primary transition-colors"
+                  >
+                    Free V10-Lite · Upgrade to Pro →
+                  </Link>
+                )}
               </div>
               <p className="text-xs text-muted-foreground pl-4.5">
                 {stats.essaysCount} graded essay{stats.essaysCount === 1 ? "" : "s"} ·{" "}
@@ -1335,12 +1349,12 @@ export function DashboardPage() {
 
             <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5 flex-1">
               {[
-                { to: "/live-examiner", label: "Live Examiner", tag: "Real-Time AI", icon: Sparkles, color: "text-primary" },
-                { to: "/full-paper", label: "Full Paper Simulator", tag: "P1+P2 · P3+P4 (/90)", icon: ClipboardCheck, color: "text-amber-500" },
-                { to: "/chat", label: "Marginal Tutor", tag: "AI · Live Graphs", icon: MessageSquare, color: "text-emerald-500" },
-                { to: "/diagram-lab", label: "Diagram CAD Lab", tag: "19 CAD Models", icon: Sliders, color: "text-violet-500" },
-                { to: "/examples", label: "Real-World Examples", tag: "AO2 & AO3 Bank", icon: Globe2, color: "text-amber-500" },
-                { to: "/essay-generator", label: "ECR Models", tag: "20/20 Essays", icon: Wand2, color: "text-purple-500" },
+                { to: "/live-examiner", label: "Live Examiner", tag: isPaidPlan ? "Real-Time AI" : "Pro · Real-Time AI", icon: Sparkles, color: "text-primary" },
+                { to: "/full-paper", label: "Full Paper Simulator", tag: isPaidPlan ? "P1+P2 · P3+P4 (/90)" : "Pro · /90 Mock", icon: ClipboardCheck, color: "text-amber-500" },
+                { to: "/chat", label: "Marginal Tutor", tag: isPaidPlan ? "AI · Live Graphs" : "Pro · AI Tutor", icon: MessageSquare, color: "text-emerald-500" },
+                { to: "/diagram-lab", label: "Diagram CAD Lab", tag: isPaidPlan ? "19 CAD Models" : "Pro · 19 Models", icon: Sliders, color: "text-violet-500" },
+                { to: "/examples", label: "Real-World Examples", tag: isPaidPlan ? "AO2 & AO3 Bank" : "Pro · AO2/AO3", icon: Globe2, color: "text-amber-500" },
+                { to: "/essay-generator", label: "ECR Models", tag: "Free · 20/20 Essays", icon: Wand2, color: "text-purple-500" },
               ].map((tool) => {
                 const Icon = tool.icon;
                 return (

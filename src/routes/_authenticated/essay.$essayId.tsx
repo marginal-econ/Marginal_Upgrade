@@ -22,7 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
-import { GradingProgress, V10_FRONTIER_GRADING_STAGES } from "@/components/app/grading-progress";
+import { GradingProgress, V10_FRONTIER_GRADING_STAGES, V10_LITE_GRADING_STAGES } from "@/components/app/grading-progress";
 import { MarkBreakdown } from "@/components/app/mark-breakdown";
 import { DiagramCheckDialog } from "@/components/app/diagram-check-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { getMe } from "@/lib/account.functions";
 import { getEssayThread, gradeEssaySubmission } from "@/lib/grading.functions";
 import type { Grading } from "@/lib/examiner/types";
 import { cn } from "@/lib/utils";
@@ -57,8 +58,16 @@ function EssayPage() {
   const { essayId } = Route.useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const fetchMe = useServerFn(getMe);
   const fetchThread = useServerFn(getEssayThread);
   const grade = useServerFn(gradeEssaySubmission);
+
+  const meQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: () => fetchMe(),
+    staleTime: 30_000,
+  });
+  const hasProEngine = Boolean(meQuery.data?.isAdmin || meQuery.data?.subscription?.isPaid);
 
   const thread = useQuery({
     queryKey: ["essay", essayId],
@@ -384,10 +393,10 @@ function EssayPage() {
               <div className="pt-3 border-t border-border/60">
                 <GradingProgress
                   active
-                  totalMs={26_000}
-                  stages={V10_FRONTIER_GRADING_STAGES}
-                  estimatedTimeLabel="Est: ~22–32s"
-                  engineBadgeLabel="V10-Frontier 9-Channel Active"
+                  totalMs={hasProEngine ? 26_000 : 20_000}
+                  stages={hasProEngine ? V10_FRONTIER_GRADING_STAGES : V10_LITE_GRADING_STAGES}
+                  estimatedTimeLabel={hasProEngine ? "Est: ~22–32s" : "Est: ~18–22s"}
+                  engineBadgeLabel={hasProEngine ? "V10-Frontier 9-Channel Active" : "V10-Lite Panel Active"}
                 />
               </div>
             )}

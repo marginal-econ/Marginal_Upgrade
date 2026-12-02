@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
+import { ProFeatureGate } from "@/components/app/pro-feature-gate";
 import { InteractiveDiagramCanvas } from "@/components/diagram-lab/interactive-diagram-canvas";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,7 +69,15 @@ export const Route = createFileRoute("/_authenticated/diagram-lab")({
       },
     ],
   }),
-  component: DiagramLabPage,
+  component: () => (
+    <ProFeatureGate
+      featureName="Diagram CAD Lab"
+      featureTag="Marginal Pro · 19 Interactive CAD Models"
+      description="Shift supply, demand, AD/AS, labour, and trade curves interactively across 19 Cambridge 9708 models with live deadweight loss and surplus metrics."
+    >
+      <DiagramLabPage />
+    </ProFeatureGate>
+  ),
 });
 
 function DiagramLabPage() {

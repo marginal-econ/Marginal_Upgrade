@@ -29,6 +29,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
+import { ProFeatureGate } from "@/components/app/pro-feature-gate";
 import { ChainedChamber } from "@/components/app/chained-chamber";
 import { LiveExaminerEditor } from "@/components/app/live-examiner-editor";
 import { AoLegend } from "@/components/app/live-examiner/ao-legend";
@@ -126,7 +127,15 @@ export const Route = createFileRoute("/_authenticated/live-examiner")({
       },
     ],
   }),
-  component: LiveExaminerPage,
+  component: () => (
+    <ProFeatureGate
+      featureName="Live Examiner"
+      featureTag="Marginal Pro · Real-Time AI Coaching"
+      description="Get paragraph-by-paragraph Cambridge 9708 AO1/AO2/AO3 coaching, inline rubric checklists, diagram verification, and instant mark-maximizing rewrites as you draft your essay."
+    >
+      <LiveExaminerPage />
+    </ProFeatureGate>
+  ),
 });
 
 const MARKS = [8, 12, 20];

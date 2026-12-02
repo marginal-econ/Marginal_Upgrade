@@ -56,6 +56,7 @@ import {
   CompactProgressBar,
   GradingProgress,
   V10_FRONTIER_GRADING_STAGES,
+  V10_LITE_GRADING_STAGES,
   type ProgressStage,
 } from "@/components/app/grading-progress";
 import { HandwritingUpload } from "@/components/app/handwriting-upload";
@@ -279,6 +280,7 @@ function GradePage() {
   const isAdmin = meQuery.data?.isAdmin ?? false;
   const isTeacher = meQuery.data?.role === "teacher" || Boolean((sub as any)?.isTeacher);
   const isTeacherUnpaid = isTeacher && !sub?.isPaid && !isAdmin;
+  const hasProEngine = Boolean(isAdmin || sub?.isPaid);
   const isLimitReached = false;
 
   const DRAFT_STORAGE_KEY = "marginal_essay_draft_v2";
@@ -1350,6 +1352,20 @@ function GradePage() {
             <span className="text-xs text-muted-foreground font-mono">
               · {words} words
             </span>
+            {hasProEngine ? (
+              <Badge className="hidden sm:inline-flex bg-primary/15 text-primary border-primary/30 text-[10px] font-mono">
+                V10-Frontier · Pro
+              </Badge>
+            ) : (
+              <Link
+                to="/payment"
+                search={{ tier: "pro", cycle: "monthly" }}
+                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-muted hover:bg-primary/10 border border-border/80 hover:border-primary/40 px-2 py-0.5 text-[10px] font-mono text-muted-foreground hover:text-primary transition-colors"
+                title="Free V10-Lite active — upgrade for V10-Frontier 9-channel max grading"
+              >
+                Free V10-Lite · Upgrade to Frontier
+              </Link>
+            )}
           </div>
 
           {/* Center: Cambridge Tariff Selector */}
@@ -1462,10 +1478,10 @@ function GradePage() {
               <div className="max-w-3xl mx-auto py-12">
                 <GradingProgress
                   active
-                  stages={V10_FRONTIER_GRADING_STAGES}
-                  totalMs={26_000}
-                  estimatedTimeLabel="Est: ~22–32s"
-                  engineBadgeLabel="V10-Frontier 9-Channel Active"
+                  stages={hasProEngine ? V10_FRONTIER_GRADING_STAGES : V10_LITE_GRADING_STAGES}
+                  totalMs={hasProEngine ? 26_000 : 20_000}
+                  estimatedTimeLabel={hasProEngine ? "Est: ~22–32s" : "Est: ~18–22s"}
+                  engineBadgeLabel={hasProEngine ? "V10-Frontier 9-Channel Active" : "V10-Lite Panel Active"}
                 />
               </div>
             ) : (
