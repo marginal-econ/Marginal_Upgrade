@@ -1,7 +1,12 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
-import { CompactProgressBar, type ProgressStage } from "./grading-progress";
+import {
+  CompactProgressBar,
+  GradingProgress,
+  V10_LITE_GRADING_STAGES,
+  type ProgressStage,
+} from "./grading-progress";
 
 const SAMPLE_STAGES: ProgressStage[] = [
   { label: "Checking extract evidence, figures & units", weight: 3 },
@@ -38,5 +43,20 @@ describe("CompactProgressBar", () => {
     expect(markup).toContain("Checking extract evidence, figures &amp; units");
     expect(markup).toContain("Applying Cambridge 9708 mark scheme &amp; OFR rules");
     expect(markup).toContain("Compiling sub-question marks &amp; diagnostic feedback");
+  });
+});
+
+describe("GradingProgress (V10-Lite Pipeline)", () => {
+  it("renders updated V10-Lite stages, timing, and adversarial panel details when active", () => {
+    const markup = renderToStaticMarkup(
+      <GradingProgress active stages={V10_LITE_GRADING_STAGES} totalMs={20_000} />,
+    );
+
+    expect(markup).toContain("Est: ~18–22s");
+    expect(markup).toContain("V10-Lite Panel Active");
+    expect(markup).toContain("Cambridge Examination Engine · V10-Lite");
+    expect(markup).toContain("Stage 1 of 4 in progress");
+    expect(markup).toContain("Running V10-Lite 5-channel adversarial panel");
+    expect(markup).toContain("Cross-checking tie-breaker judge");
   });
 });

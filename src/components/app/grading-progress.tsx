@@ -11,64 +11,106 @@ export type ProgressStage = {
   backendDetails?: string[];
 };
 
+export const V10_LITE_GRADING_STAGES: ProgressStage[] = [
+  {
+    label: "Sanitizing script, locking tariff & grounding in 9708 Knowledge Base",
+    shortTitle: "Script Hygiene, Tariff Lock & Knowledge Base Grounding",
+    weight: 2,
+    backendDetails: [
+      "Diagram & Word Audit: Strips empty/placeholder tags, validates any attached diagrams against tariff limits, and computes pure candidate prose words.",
+      "Tariff & Law Pre-Flight: Locks AO1/AO2/AO3 allocations (8M, 12M, or 20M), command-word archetype, and deterministic causal economic law checks.",
+      "pgvector & Anchor Lookup: Retrieves official Cambridge 9708 mark schemes, examiner reports, and stratified human-confirmed calibration scripts.",
+    ],
+  },
+  {
+    label: "Running V10-Lite 5-channel adversarial panel & micro-examiners",
+    shortTitle: "V10-Lite Adversarial Panel (Prosecutor · Defence · Micro-Auditors)",
+    weight: 5,
+    backendDetails: [
+      "Adversarial Trial: Prosecutor hunts skipped causal links, off-focus paragraphs, and balance gaps while Orthogonal Defence enforces Cambridge positive marking.",
+      "Decomposed AO & Multi-Part Audit: Separates AO1/AO2 from AO3 to prevent halo bias and checks proportional depth across multi-part prompts.",
+      "ESL & OCR Fairness Gate: Tolerates harmless English second-language phrasing slips and phonetic/OCR typos when economic understanding is sound.",
+    ],
+  },
+  {
+    label: "Cross-checking tie-breaker judge & Bayesian-Ordinal calibration",
+    shortTitle: "Orthogonal Tie-Breaker Judge & Bayesian-Ordinal Calibration",
+    weight: 4,
+    backendDetails: [
+      "Orthogonal Tie-Breaker: Convenes an independent Judge across a third model family whenever panel spread or audit signals diverge.",
+      "Ordinal Level Placement: Computes posterior probability across Cambridge Level 0–Level 3 bands before locking AO1, AO2, and AO3 marks.",
+      "Zero Phantom Diagram Penalty: Forbids deducting marks for absent diagrams on non-diagram prompts where prose alone merits full marks.",
+    ],
+  },
+  {
+    label: "Refining mark-locked diagnostic report & Cambridge target steps",
+    shortTitle: "Mark-Locked Coherence Refiner & Actionable Feedback",
+    weight: 3,
+    backendDetails: [
+      "Mark-Locked Refiner: Aligns every summary sentence, AO justification, and band badge cleanly with the calibrated numeric score.",
+      "Verbatim Evidence Verification: Attaches direct quotes from your script to prove strengths and target weaknesses without repetition.",
+      "Cambridge Standard Badges: Maps final marks to verified syllabus grade standards and chapter-specific practice targets.",
+    ],
+  },
+];
+
 const DEFAULT_STAGE_DETAILS: Record<number, { title: string; bullets: string[] }> = {
   0: {
-    title: "Cambridge 9708 Knowledge Base & Vector Retrieval",
-    bullets: [
-      "Vector Embeddings: Executing cosine similarity search against official Cambridge mark schemes, coursebooks, and examiner reports in Supabase pgvector.",
-      "Syllabus Grounding: Retrieving specific AS/A Level 9708 learning objectives and syllabus criteria corresponding to the essay prompt.",
-      "Relevance Pre-flight: Verifying question alignment (unrelated essays receive zero marks with no grace marks).",
-    ],
+    title: V10_LITE_GRADING_STAGES[0]!.shortTitle!,
+    bullets: V10_LITE_GRADING_STAGES[0]!.backendDetails!,
   },
   1: {
-    title: "Dual-Examiner Parallel Evaluation (Pass 1 Error Audit & Pass 2 Holistic)",
-    bullets: [
-      "Examiner Pass 1 (Temp 0.0): Rigorous analytical check of economic transmission mechanisms, curve shifts, and key-term definitions.",
-      "Examiner Pass 2 (Temp 0.2): Holistic Cambridge assessment of overall argument quality, positive marking, and level descriptors.",
-      "Diagram Policy: Full credit for developed written analysis without diagrams; positive credit for diagram integration.",
-    ],
+    title: V10_LITE_GRADING_STAGES[1]!.shortTitle!,
+    bullets: V10_LITE_GRADING_STAGES[1]!.backendDetails!,
   },
   2: {
-    title: "AO2 Real-World Application & Theoretical Models",
-    bullets: [
-      "Real-World Application: Crediting detailed, context-specific applications (e.g. named markets or concrete empirical examples).",
-      "Guiding Theoretical Models: Evaluating theoretical demonstrations that provide a good show of the mechanism rather than empty one-liners.",
-      "Filtering Superficial References: Rejecting weak, passing one-liners that lack economic explanation.",
-    ],
+    title: V10_LITE_GRADING_STAGES[2]!.shortTitle!,
+    bullets: V10_LITE_GRADING_STAGES[2]!.backendDetails!,
   },
   3: {
-    title: "AO3 Multi-Perspective Evaluation & Policy Trade-offs",
-    bullets: [
-      "Multi-Perspective Weighing: Testing short-run vs long-run impacts, conflicting stakeholder outcomes, and elasticity conditions.",
-      "Policy Trade-offs & Opportunity Costs: Comparing the policy against alternatives on stated criteria without artificial numeric caps.",
-      "Synthesis: Ensuring conclusions directly address the prompt's command directive.",
-    ],
-  },
-  4: {
-    title: "Principal Examiner Synthesis & Diagnostic Report",
-    bullets: [
-      "Authoritative Concluding Pass: Reconciling dual-examiner findings and evidence density into final AO marks.",
-      "Actionable Rewrite Steps: Producing clear, constructive, human examiner recommendations to elevate the grade.",
-      "Diagnostic Breakdown: Finalizing comprehensive summary and verified Cambridge band classification.",
-    ],
+    title: V10_LITE_GRADING_STAGES[3]!.shortTitle!,
+    bullets: V10_LITE_GRADING_STAGES[3]!.backendDetails!,
   },
 };
 
 const LIVE_BACKEND_OPERATIONS = [
-  { atSec: 0, title: "Query Ingestion & Vector Retrieval", detail: "Querying Supabase pgvector across official 9708 mark schemes and coursebooks..." },
-  { atSec: 3, title: "Syllabus Grounding & Level Descriptors", detail: "Grounding criteria against official Cambridge level descriptors and past exam benchmarks..." },
-  { atSec: 7, title: "Dual Examiner Execution (Pass 1 & Pass 2)", detail: "Simultaneously running Pass 1 (0.0 error audit) and Pass 2 (0.2 holistic Cambridge assessment)..." },
-  { atSec: 12, title: "AO1 Knowledge & Relevance Verification", detail: "Verifying precision of economic terms and checking topical relevance (unrelated essays receive 0)..." },
-  { atSec: 16, title: "AO2 Analytical Transmission & Application Audit", detail: "Tracing causal chains; rewarding detailed real-world applications and rejecting weak one-liners..." },
-  { atSec: 20, title: "AO3 Multi-Perspective Evaluation Weighing", detail: "Testing short-run vs long-run trade-offs, stakeholder impacts, and justified conclusions without caps..." },
-  { atSec: 24, title: "Principal Examiner Synthesis & Report Assembly", detail: "Concluding dual-examiner findings into authoritative marks, diagnostic feedback, and rewrite steps..." },
+  {
+    atSec: 0,
+    title: "Script Sanitization & Tariff Lock",
+    detail: "Stripping placeholder tags, counting pure prose words, and locking AO1/AO2/AO3 tariff quotas...",
+  },
+  {
+    atSec: 2,
+    title: "Cambridge 9708 Vector Grounding",
+    detail: "Querying official mark schemes, syllabus taxonomy rules, and stratified examiner calibration anchors...",
+  },
+  {
+    atSec: 5,
+    title: "5-Channel Adversarial Panel Execution",
+    detail: "Running Prosecutor, Orthogonal Defence, Decomposed AO, Anti-Fluency, and Comparative/Rubric channels in parallel...",
+  },
+  {
+    atSec: 10,
+    title: "ESL/OCR Fairness & Multi-Part Balance Check",
+    detail: "Applying Cambridge positive marking, protecting valid ESL phrasing, and checking proportional AO2 coverage...",
+  },
+  {
+    atSec: 14,
+    title: "Orthogonal Tie-Breaker & Bayesian Calibration",
+    detail: "Resolving panel spread via an independent Judge family and fusing ordinal level probabilities...",
+  },
+  {
+    atSec: 18,
+    title: "Mark-Locked Diagnostic Synthesis",
+    detail: "Polishing verbatim examiner commentary, removing repetition, and finalizing Cambridge grade standards...",
+  },
 ];
 
 /**
- * Simulates staged progress calibrated to optimized dual-examiner completion speeds (~22–28s).
+ * Simulates staged progress calibrated to V10-Lite parallel completion speeds (~18–22s).
  * Holds at 96% until the network request completes so it is never prematurely "done".
  */
-export function useStagedProgress(stages: ProgressStage[], active: boolean, totalMs = 25_000) {
+export function useStagedProgress(stages: ProgressStage[], active: boolean, totalMs = 20_000) {
   const [elapsed, setElapsed] = useState(0);
 
   useEffect(() => {
@@ -83,8 +125,8 @@ export function useStagedProgress(stages: ProgressStage[], active: boolean, tota
 
   const totalWeight = useMemo(() => stages.reduce((sum, s) => sum + s.weight, 0), [stages]);
 
-  // Calibrated to real 22–28s dual-examiner completion speeds.
-  // Smooth asymptotic ease curve that moves responsively, reaching ~94-96% around 23-25s,
+  // Calibrated to real ~18–22s V10-Lite parallel completion speeds.
+  // Smooth asymptotic ease curve that reaches ~94–96% around 18–20s,
   // and safely holds at 96% until the real network response completes.
   const t = elapsed / totalMs;
   const eased = 1 - Math.exp(-2.8 * t);
@@ -108,11 +150,15 @@ export function useStagedProgress(stages: ProgressStage[], active: boolean, tota
 export function GradingProgress({
   stages,
   active,
-  totalMs = 25_000,
+  totalMs = 20_000,
+  estimatedTimeLabel = "Est: ~18–22s",
+  engineBadgeLabel = "V10-Lite Panel Active",
 }: {
   stages: ProgressStage[];
   active: boolean;
   totalMs?: number;
+  estimatedTimeLabel?: string;
+  engineBadgeLabel?: string;
 }) {
   const { percent, stageIndex, elapsedSeconds } = useStagedProgress(stages, active, totalMs);
   const [inspectedStageIndex, setInspectedStageIndex] = useState<number | null>(null);
@@ -158,7 +204,7 @@ export function GradingProgress({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 px-2.5 py-0.5 text-xs font-semibold text-primary shadow-xs">
             <Clock className="size-3 text-primary shrink-0" />
-            <span>Est: ~22–28s</span>
+            <span>{estimatedTimeLabel}</span>
           </span>
 
           <span className="rounded-full bg-primary/15 px-2.5 py-0.5 text-xs font-bold text-primary tabular-nums">
@@ -189,10 +235,10 @@ export function GradingProgress({
         <div className="flex items-center justify-between border-b border-border/60 pb-2">
           <div className="flex items-center gap-2 min-w-0">
             <Terminal className="size-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-foreground text-xs">Cambridge Examination Engine</span>
+            <span className="font-semibold text-foreground text-xs">Cambridge Examination Engine · V10-Lite</span>
           </div>
           <span className="text-[10px] text-emerald-500 font-mono font-medium flex items-center gap-1">
-            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" /> Dual-Pass Active
+            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" /> {engineBadgeLabel}
           </span>
         </div>
 
@@ -208,10 +254,10 @@ export function GradingProgress({
       </div>
 
       {/* Extended evaluation notice */}
-      {elapsedSeconds >= 35 && (
+      {elapsedSeconds >= 26 && (
         <div className="flex items-center gap-2 text-[11.5px] text-primary font-medium bg-primary/10 border border-primary/20 rounded-md px-3 py-2 animate-in fade-in duration-300">
           <RotateCw className="size-3.5 shrink-0 animate-spin" />
-          <span>Thorough Assessment In Progress: Principal examiner reconciling dual-pass evidence and synthesizing diagnostic report...</span>
+          <span>Thorough Assessment In Progress: Orthogonal Tie-Breaker Judge and Mark-Locked Refiner finalizing your Cambridge report...</span>
         </div>
       )}
 
@@ -301,7 +347,7 @@ export function GradingProgress({
             Free Community Access · Deep Cambridge 9708 Grounding Guarantee
           </p>
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            Estimated completion time: <strong>22–28 seconds</strong>. Dual-examiner parallel execution evaluates the script across theoretical precision, real-world application, and multi-perspective evaluation grounded in official Cambridge 9708 mark schemes.
+            Estimated completion time: <strong>18–22 seconds</strong>. The 5-channel V10-Lite adversarial panel sanitizes diagram noise, locks Cambridge tariff quotas, applies ESL/OCR-tolerant positive marking, and calibrates AO1/AO2/AO3 marks against official 9708 mark schemes.
           </p>
         </div>
       </div>

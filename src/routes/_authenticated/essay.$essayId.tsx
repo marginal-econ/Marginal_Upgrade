@@ -22,7 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
-import { GradingProgress } from "@/components/app/grading-progress";
+import { GradingProgress, V10_LITE_GRADING_STAGES } from "@/components/app/grading-progress";
 import { MarkBreakdown } from "@/components/app/mark-breakdown";
 import { DiagramCheckDialog } from "@/components/app/diagram-check-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -384,14 +384,8 @@ function EssayPage() {
               <div className="pt-3 border-t border-border/60">
                 <GradingProgress
                   active
-                  totalMs={25_000}
-                  stages={[
-                    { label: "Retrieving Cambridge 9708 Knowledge Base & Mark Schemes", weight: 3 },
-                    { label: "Dual-Examiner Parallel Evaluation (Pass 1 Error Check & Pass 2 Holistic)", weight: 5 },
-                    { label: "Auditing Assessment Objectives: AO1 Knowledge · AO2 Application · AO3 Evaluation", weight: 4 },
-                    { label: "Weighing Policy Trade-offs, Multi-Perspective Analysis & Examples", weight: 3 },
-                    { label: "Synthesizing Diagnostic Examiner Report & Actionable Feedback", weight: 3 },
-                  ]}
+                  totalMs={20_000}
+                  stages={V10_LITE_GRADING_STAGES}
                 />
               </div>
             )}

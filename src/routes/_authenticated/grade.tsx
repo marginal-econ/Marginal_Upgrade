@@ -52,7 +52,12 @@ import { z } from "zod";
 
 import { PageHeader } from "@/components/app/app-shell";
 import { ChainedChamber } from "@/components/app/chained-chamber";
-import { CompactProgressBar, GradingProgress, type ProgressStage } from "@/components/app/grading-progress";
+import {
+  CompactProgressBar,
+  GradingProgress,
+  V10_LITE_GRADING_STAGES,
+  type ProgressStage,
+} from "@/components/app/grading-progress";
 import { HandwritingUpload } from "@/components/app/handwriting-upload";
 import { GradedReviewWorkspace } from "@/components/app/graded-review-workspace";
 import { parseParagraphBlocks } from "@/lib/essay-paragraphs";
@@ -1457,14 +1462,8 @@ function GradePage() {
               <div className="max-w-3xl mx-auto py-12">
                 <GradingProgress
                   active
-                  stages={[
-                    { label: "Referring Cambridge 9708 Knowledge Base & Mark Schemes", weight: 3 },
-                    { label: "Dual-Examiner Parallel Evaluation (Pass 1 Error Check & Pass 2 Holistic)", weight: 5 },
-                    { label: "Checking Assessment Objectives: AO1 Knowledge · AO2 Application · AO3 Evaluation", weight: 4 },
-                    { label: "Evaluating policy trade-offs, multi-perspective weighing & examples", weight: 3 },
-                    { label: "Synthesizing diagnostic examiner report & actionable feedback", weight: 3 },
-                  ]}
-                  totalMs={25_000}
+                  stages={V10_LITE_GRADING_STAGES}
+                  totalMs={20_000}
                 />
               </div>
             ) : (
