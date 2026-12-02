@@ -263,13 +263,21 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { to: "/review", label: "Diagnostics & Review", icon: ClipboardCheck, badge: "Analytics" },
-      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "AI Grader" },
+      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "V10-Frontier" },
+      { to: "/live-examiner", label: "Live Examiner", icon: Sparkles, badge: "Live AI" },
+      { to: "/chat", label: "Marginal Tutor", icon: MessageSquare, badge: "AI Tutor" },
       { to: "/mcq-live", label: "MCQ Past Papers", icon: ListChecks, badge: "P1 & P3" },
       {
         to: "/data-response",
         label: "Data Response Papers",
         icon: FileSpreadsheet,
         badge: "P2 & P4",
+      },
+      {
+        to: "/full-paper",
+        label: "Full Paper Simulator",
+        icon: Layers,
+        badge: "90m Mock",
       },
       { to: "/essay-generator", label: "Sample Essay Generator", icon: Wand2, badge: "AI Models" },
       {
@@ -295,6 +303,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/definitions", label: "Definitions Hub", icon: BookText },
       { to: "/diagrams", label: "Diagram Library", icon: LineChart },
+      { to: "/diagram-lab", label: "Diagram CAD Lab", icon: Sliders, badge: "Interactive" },
+      { to: "/examples", label: "Real-World Examples", icon: Globe2, badge: "AO2 & AO3" },
       { to: "/question-bank", label: "Question Bank", icon: BookMarked },
       { to: "/command-words", label: "Command Words", icon: Target },
       { to: "/showcase", label: "Exemplars Showcase", icon: Trophy },
@@ -320,13 +330,21 @@ const TEACHER_NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/dashboard", label: "Educator Dashboard", icon: LayoutDashboard },
       { to: "/review", label: "Diagnostics & Review", icon: ClipboardCheck, badge: "Analytics" },
-      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "AI Grader" },
+      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "V10-Frontier" },
+      { to: "/live-examiner", label: "Live Examiner", icon: Sparkles, badge: "Live AI" },
+      { to: "/chat", label: "Marginal Tutor", icon: MessageSquare, badge: "AI Tutor" },
       { to: "/mcq-live", label: "MCQ Past Papers", icon: ListChecks, badge: "P1 & P3" },
       {
         to: "/data-response",
         label: "Data Response Papers",
         icon: FileSpreadsheet,
         badge: "P2 & P4",
+      },
+      {
+        to: "/full-paper",
+        label: "Full Paper Simulator",
+        icon: Layers,
+        badge: "90m Mock",
       },
       { to: "/essay-generator", label: "Sample Essay Generator", icon: Wand2, badge: "AI Models" },
       {
@@ -352,6 +370,8 @@ const TEACHER_NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/definitions", label: "Definitions Hub", icon: BookText },
       { to: "/diagrams", label: "Diagram Library", icon: LineChart },
+      { to: "/diagram-lab", label: "Diagram CAD Lab", icon: Sliders, badge: "Interactive" },
+      { to: "/examples", label: "Real-World Examples", icon: Globe2, badge: "AO2 & AO3" },
       { to: "/question-bank", label: "Question Bank", icon: BookMarked },
       { to: "/command-words", label: "Command Words", icon: Target },
       { to: "/showcase", label: "Exemplars Showcase", icon: Trophy },

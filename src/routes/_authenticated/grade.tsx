@@ -55,7 +55,7 @@ import { ChainedChamber } from "@/components/app/chained-chamber";
 import {
   CompactProgressBar,
   GradingProgress,
-  V10_LITE_GRADING_STAGES,
+  V10_FRONTIER_GRADING_STAGES,
   type ProgressStage,
 } from "@/components/app/grading-progress";
 import { HandwritingUpload } from "@/components/app/handwriting-upload";
@@ -1462,8 +1462,10 @@ function GradePage() {
               <div className="max-w-3xl mx-auto py-12">
                 <GradingProgress
                   active
-                  stages={V10_LITE_GRADING_STAGES}
-                  totalMs={20_000}
+                  stages={V10_FRONTIER_GRADING_STAGES}
+                  totalMs={26_000}
+                  estimatedTimeLabel="Est: ~22–32s"
+                  engineBadgeLabel="V10-Frontier 9-Channel Active"
                 />
               </div>
             ) : (

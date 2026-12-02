@@ -140,6 +140,8 @@ export const describeDiagramUrl = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => DiagramUrlInput.parse(input))
   .handler(async ({ data, context }) => {
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context);
     const { describeDiagramFromUrl } = await import("./diagrams/describe.server");
     try {
       const tag = await describeDiagramFromUrl(data.url);
@@ -177,12 +179,8 @@ export const describeDiagramImage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => DiagramImageInput.parse(input))
   .handler(async ({ data, context }) => {
-    const { getUserSubscriptionDetails } = await import("./subscription.server");
-    const sub = await getUserSubscriptionDetails(context.supabase, context.userId, (context as any).email, (context as any).claims);
-    if (!sub.canGradeEssay) {
-      const { FREE_ESSAY_LIMIT_MESSAGE } = await import("./usage-limits");
-      throw new Error(FREE_ESSAY_LIMIT_MESSAGE);
-    }
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context);
 
     const { describeDiagramFromDataUrl } = await import("./diagrams/describe.server");
     try {

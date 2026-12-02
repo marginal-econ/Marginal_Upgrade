@@ -62,11 +62,20 @@ function assertAuthenticatedUserId(auth?: AuthContextLike | null): string {
  */
 async function assertLiveExaminerSessionAllowed(
   question: string,
-  auth?: AuthContextLike | null,
+  auth?: (AuthContextLike & { supabase?: any; claims?: any }) | null,
   tabId = "default",
   allowCreate = true,
 ) {
   const userId = assertAuthenticatedUserId(auth);
+  if (auth?.supabase) {
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess({
+      supabase: auth.supabase,
+      userId,
+      email: auth.email,
+      claims: auth.claims,
+    });
+  }
   const { claimOrRefreshLiveExaminerSession } = await import("./live-examiner/session-guard.server");
   return claimOrRefreshLiveExaminerSession({
     userId,

@@ -11,6 +11,49 @@ export type ProgressStage = {
   backendDetails?: string[];
 };
 
+export const V10_FRONTIER_GRADING_STAGES: ProgressStage[] = [
+  {
+    label: "Building Question Contract, diagram sanitization & 9708 Vector Grounding",
+    shortTitle: "Question Contract First · Sanitization & Grounding",
+    weight: 2,
+    backendDetails: [
+      "Question Contract First: Builds the exact syllabus rubric contract, command-word archetype, and tariff lock (8M, 12M, or 20M).",
+      "Diagram & Word Audit: Strips placeholder tags, validates attached diagrams against tariff limits, and counts pure prose words.",
+      "Deep pgvector & ECR Lookup: Retrieves top 5 Cambridge 9708 mark schemes, examiner reports, and stratified human-confirmed calibration scripts.",
+    ],
+  },
+  {
+    label: "Running V10-Frontier 9-channel heterogeneous panel & causal reconstruction",
+    shortTitle: "V10-Frontier 9-Channel Panel (Prosecutor · Defence · G3 · Blank-Slate · Ledger)",
+    weight: 6,
+    backendDetails: [
+      "Adversarial Trial + G3: Prosecutor, Orthogonal Defence, and an independent 3rd holistic examiner score across distinct model families.",
+      "Blank-Slate & Credit Ledger: Reconstructs causal chains blind to the prompt, audits paragraph-by-paragraph AO credit, and runs Anti-Fluency de-styling.",
+      "Comparative Twins & Rubric Audit: Places the script head-to-head against stratified official Cambridge ECR benchmarks with ESL/OCR tolerance.",
+    ],
+  },
+  {
+    label: "Convening 550B Principal Judge & V10 Bayesian-Ordinal Fusion",
+    shortTitle: "550B Principal Judge & Bayesian-Ordinal Level Calibration",
+    weight: 4,
+    backendDetails: [
+      "550B Principal Judge: Weighs opposing Prosecutor & Defence briefs alongside Blank-Slate chains and Credit Ledger evidence.",
+      "Bayesian-Ordinal Calibration: Fuses all 9 orthogonal channels using trimmed ordinal probabilities and conformal uncertainty intervals.",
+      "Zero Phantom Diagram Penalty: Protects non-diagram scripts while enforcing official L2 caps when required diagrams are omitted.",
+    ],
+  },
+  {
+    label: "Polishing mark-locked diagnostic report & Cambridge A* rewrite targets",
+    shortTitle: "Mark-Locked Diagnostic Coherence Refiner",
+    weight: 3,
+    backendDetails: [
+      "Mark-Locked Refiner: Synchronizes examiner summary, AO1/AO2/AO3 comments, strengths, and weaknesses to the locked total mark.",
+      "Verbatim Quote Grounding: Backs every praise and deduction with exact verbatim quotes from the candidate's script.",
+      "A* Target Steps: Produces concrete next-band causal chains, evaluation pivots, and 9708 chapter links with zero repetition.",
+    ],
+  },
+];
+
 export const V10_LITE_GRADING_STAGES: ProgressStage[] = [
   {
     label: "Sanitizing script, locking tariff & grounding in 9708 Knowledge Base",
@@ -235,7 +278,11 @@ export function GradingProgress({
         <div className="flex items-center justify-between border-b border-border/60 pb-2">
           <div className="flex items-center gap-2 min-w-0">
             <Terminal className="size-3.5 text-primary shrink-0" />
-            <span className="font-semibold text-foreground text-xs">Cambridge Examination Engine · V10-Lite</span>
+            <span className="font-semibold text-foreground text-xs">
+              {engineBadgeLabel.includes("Frontier")
+                ? "Cambridge Examination Engine · V10-Frontier"
+                : "Cambridge Examination Engine · V10-Lite"}
+            </span>
           </div>
           <span className="text-[10px] text-emerald-500 font-mono font-medium flex items-center gap-1">
             <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" /> {engineBadgeLabel}

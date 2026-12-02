@@ -114,13 +114,43 @@ const WORKSPACE_DIRECTORY: Array<{
 }> = [
   {
     id: "ws-grade",
-    title: "Essay Grader & Vision OCR",
-    subtitle: "Full Paper 2 & 4 AO1/AO2/AO3 marking, photo upload & rewrites",
+    title: "V10-Frontier Essay Grader & OCR",
+    subtitle: "9-channel Paper 2 & 4 AO1/AO2/AO3 max marking, photo OCR & unlimited rewrites",
     to: "/grade",
-    badge: "90% Aligned",
-    keywords: ["grade", "essay", "mark", "ocr", "handwriting", "photo", "ao1", "ao2", "ao3"],
+    badge: "V10-Frontier",
+    keywords: ["grade", "essay", "mark", "ocr", "handwriting", "photo", "ao1", "ao2", "ao3", "frontier"],
     icon: PenLine,
     iconColor: "text-primary",
+  },
+  {
+    id: "ws-live-examiner",
+    title: "Live Examiner Real-Time Coaching",
+    subtitle: "Instant paragraph-by-paragraph Cambridge feedback and mark ledger as you write",
+    to: "/live-examiner",
+    badge: "Live AI",
+    keywords: ["live", "examiner", "real-time", "coach", "typing", "ledger"],
+    icon: Sparkles,
+    iconColor: "text-emerald-500",
+  },
+  {
+    id: "ws-full-paper",
+    title: "Full Paper Simulator",
+    subtitle: "Complete Paper 2 + Paper 1 or Paper 4 + Paper 3 mock exam (/90) & official grade",
+    to: "/full-paper",
+    badge: "90m Mock",
+    keywords: ["full paper", "mock", "paper 2", "paper 4", "statement", "90 marks", "combined", "simulator"],
+    icon: ClipboardCheck,
+    iconColor: "text-amber-500",
+  },
+  {
+    id: "ws-chat",
+    title: "Marginal Tutor Chatbot",
+    subtitle: "Grounded 9708 Economics AI tutor with diagrams, quizzes, and draft handoff",
+    to: "/chat",
+    badge: "AI Tutor",
+    keywords: ["chat", "tutor", "assistant", "questions", "ask"],
+    icon: MessageSquare,
+    iconColor: "text-emerald-500",
   },
   {
     id: "ws-mcq",
@@ -1305,12 +1335,12 @@ export function DashboardPage() {
 
             <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5 flex-1">
               {[
-                { to: "/data-response", label: "Data Response", tag: "P2 & P4 Sec A", icon: FileSpreadsheet, color: "text-emerald-500" },
+                { to: "/live-examiner", label: "Live Examiner", tag: "Real-Time AI", icon: Sparkles, color: "text-primary" },
+                { to: "/full-paper", label: "Full Paper Simulator", tag: "P1+P2 · P3+P4 (/90)", icon: ClipboardCheck, color: "text-amber-500" },
+                { to: "/chat", label: "Marginal Tutor", tag: "AI · Live Graphs", icon: MessageSquare, color: "text-emerald-500" },
+                { to: "/diagram-lab", label: "Diagram CAD Lab", tag: "19 CAD Models", icon: Sliders, color: "text-violet-500" },
+                { to: "/examples", label: "Real-World Examples", tag: "AO2 & AO3 Bank", icon: Globe2, color: "text-amber-500" },
                 { to: "/essay-generator", label: "ECR Models", tag: "20/20 Essays", icon: Wand2, color: "text-purple-500" },
-                { to: "/diagrams", label: "Diagram Library", tag: "69 Exam Models", icon: LineChart, color: "text-violet-500" },
-                { to: "/definitions", label: "Definitions", tag: "200+ Terms", icon: BookText, color: "text-sky-500" },
-                { to: "/question-bank", label: "Question Bank", tag: "Past Prompts", icon: LibraryBig, color: "text-indigo-500" },
-                { to: "/command-words", label: "Command Words", tag: "AO1–AO3 Guide", icon: Target, color: "text-amber-500" },
               ].map((tool) => {
                 const Icon = tool.icon;
                 return (

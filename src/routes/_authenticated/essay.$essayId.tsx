@@ -22,7 +22,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
-import { GradingProgress, V10_LITE_GRADING_STAGES } from "@/components/app/grading-progress";
+import { GradingProgress, V10_FRONTIER_GRADING_STAGES } from "@/components/app/grading-progress";
 import { MarkBreakdown } from "@/components/app/mark-breakdown";
 import { DiagramCheckDialog } from "@/components/app/diagram-check-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -384,8 +384,10 @@ function EssayPage() {
               <div className="pt-3 border-t border-border/60">
                 <GradingProgress
                   active
-                  totalMs={20_000}
-                  stages={V10_LITE_GRADING_STAGES}
+                  totalMs={26_000}
+                  stages={V10_FRONTIER_GRADING_STAGES}
+                  estimatedTimeLabel="Est: ~22–32s"
+                  engineBadgeLabel="V10-Frontier 9-Channel Active"
                 />
               </div>
             )}
