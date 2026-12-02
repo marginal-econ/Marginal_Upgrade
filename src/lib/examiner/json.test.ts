@@ -687,4 +687,58 @@ In conclusion, while infrastructure expenditure is exceptionally effective in dr
     expect(norm20.suggested_practice[0]).toContain("A Level");
     expect(norm20.suggested_resources.join(" ")).not.toContain("AS Level");
   });
+
+  it("strips ', earning 11/12.' without leaving dangling ', earning.', preserves '...' ellipses, and filters false diagram-label critiques", async () => {
+    const { stripScoreFractionsFromText, deduplicateAcrossSections, normaliseGrading } = await import("./types");
+
+    const cleanedSummary = stripScoreFractionsFromText(
+      "The response meets top-band standards and prioritises the most relevant factors, earning 11/12.",
+    );
+    expect(cleanedSummary).toBe(
+      "The response meets top-band standards and prioritises the most relevant factors.",
+    );
+    expect(cleanedSummary).not.toMatch(/\bearning\./i);
+
+    const cleanedQuote = stripScoreFractionsFromText(
+      "'A current account deficit occurs when...' – precise definition.",
+    );
+    expect(cleanedQuote).toContain("occurs when...");
+
+    const essayWithDiagram = `Imposing a tariff raises price from Pw to Pw+T.
+[DIAGRAM: Tariff diagram | axes: Price, Quantity | curves: Sd, Dd, Sw, Sw+T | labels: Pw, Pw+T, Q1, Q2, Q3, Q4, deadweight loss triangles, tax revenue rectangle | accuracy: accurate]`;
+    const norm = normaliseGrading(
+      {
+        total_mark: 11,
+        max_mark: 12,
+        band: "Top Band",
+        ao_breakdown: {
+          knowledge: { awarded: 2, out_of: 2, comment: "Clear definitions." },
+          analysis: { awarded: 6, out_of: 6, comment: "Complete causal chain." },
+          evaluation: { awarded: 3, out_of: 4, comment: "Reasoned evaluation." },
+        },
+        examiner_summary: "The response meets top-band standards and prioritises key factors, earning 11/12.",
+        strengths: ["Clear tariff diagram."],
+        weaknesses: ["Absence of a concrete real-world example."],
+        missing_elements: { definitions: [], analysis: [], evaluation: [], examples: [], diagrams: [] },
+        actionable_feedback: [
+          "Add labels to the dead-weight loss triangles in the diagram description to demonstrate full welfare analysis.",
+          "Insert a brief real-world illustration such as the US steel tariff.",
+        ],
+        suggested_resources: [],
+        suggested_practice: [],
+      },
+      12,
+      { ao1_marks: 2, ao2_marks: 6, ao3_marks: 4 },
+      essayWithDiagram,
+      "Assess whether tariffs are always the most effective form of protectionism for an economy.",
+    );
+    const deduped = deduplicateAcrossSections(
+      norm,
+      "Assess whether tariffs are always the most effective form of protectionism for an economy.",
+      essayWithDiagram,
+    );
+    expect(deduped.examiner_summary).toBe("The response meets top-band standards and prioritises key factors.");
+    expect(deduped.actionable_feedback.join(" ")).not.toContain("dead-weight loss triangles");
+    expect(deduped.actionable_feedback.join(" ")).toContain("US steel tariff");
+  });
 });

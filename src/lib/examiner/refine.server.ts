@@ -232,7 +232,7 @@ export async function refineExaminerReport(options: RefineReportOptions): Promis
     const parsed = extractFirstJsonObject(result.text);
     if (!parsed || typeof parsed !== "object" || Object.keys(parsed).length === 0) {
       console.warn("[refine.server] Refiner returned empty or invalid JSON, preserving draft grading.");
-      return deduplicateAcrossSections(purgeContradictions(draftGrading), question);
+      return deduplicateAcrossSections(purgeContradictions(draftGrading), question, essayText);
     }
 
     let refined = normaliseGrading(parsed, maxMark, split, essayText, question);
@@ -252,13 +252,16 @@ export async function refineExaminerReport(options: RefineReportOptions): Promis
       };
     }
 
-    // Preserve metadata from earlier passes
+    // Preserve metadata and structured mechanism validation from earlier passes
     refined.sources = draftGrading.sources;
     refined.anchorsUsed = draftGrading.anchorsUsed;
     refined.grounding_status = draftGrading.grounding_status;
     refined.confidence = Math.max(draftGrading.confidence, refined.confidence || 0.95);
     refined.audited = true;
     refined.arbitrated = draftGrading.arbitrated;
+    if (draftGrading.mechanism_validation) {
+      refined.mechanism_validation = draftGrading.mechanism_validation;
+    }
 
     // Preserve topic-specific suggested_resources and practice from draftGrading if refiner omitted them or returned generic
     if (
@@ -283,9 +286,9 @@ export async function refineExaminerReport(options: RefineReportOptions): Promis
       refined.suggested_practice = draftGrading.suggested_practice;
     }
 
-    return cleanStars(deduplicateAcrossSections(purgeContradictions(refined), question));
+    return cleanStars(deduplicateAcrossSections(purgeContradictions(refined), question, essayText));
   } catch (err) {
     console.warn("[refine.server] Pass 3 refinement failed, falling back to cleansed draft:", err);
-    return cleanStars(deduplicateAcrossSections(purgeContradictions(draftGrading), question));
+    return cleanStars(deduplicateAcrossSections(purgeContradictions(draftGrading), question, essayText));
   }
 }

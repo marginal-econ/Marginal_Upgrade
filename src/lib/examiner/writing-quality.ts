@@ -473,14 +473,20 @@ export function applyEightMarkEvaluationGuardrail(
 
   // If evaluation shortfall detected, clamp AO3 to 1 and total to 7
   if (hasEvaluationShortfall) {
-    if (ao3 > 1) {
+    const ao3WasClamped = ao3 > 1;
+    if (ao3WasClamped) {
       ao3 = 1;
     }
     const newTotal = Math.min(7, ao1 + ao2 + ao3);
-    const improvementNotice = "To elevate the evaluation, provide a more decisive concluding judgement that explicitly weighs the trade-offs in context (such as short-run versus long-run impacts).";
-    const updatedComment = evalComment.includes("decisive concluding judgement")
-      ? evalComment
-      : `${evalComment} ${improvementNotice}`.trim();
+    // Append fallback guidance only when AO3 was actively clamped down from 2/2 or the comment is sparse;
+    // when AO3 is already <= 1 with a full contextual explanation, avoid stamping repetitive boilerplate.
+    const trimmedEval = evalComment.trim();
+    const improvementNotice =
+      "To elevate the evaluation, provide a more decisive concluding judgement that weighs the key trade-offs in context.";
+    const updatedComment =
+      (!ao3WasClamped && trimmedEval.length >= 55) || trimmedEval.toLowerCase().includes("decisive concluding judgement")
+        ? trimmedEval
+        : `${trimmedEval} ${improvementNotice}`.trim();
 
     return {
       ...grading,
@@ -559,11 +565,12 @@ function applyStructuralCeilings(
   const weaknesses = [...grading.weaknesses];
   const actionableFeedback = [...grading.actionable_feedback];
 
-  // Specific weakness 1: Length and compression
-  if (quality.isUndersized) {
-    const lengthWeakness = `At ${quality.wordCount} words, the response is concise relative to the typical ${quality.targetRangeText} depth. Expanding each analytical transmission mechanism step-by-step in continuous prose will significantly elevate the depth of argument.`;
+  // Append word-length guidance only when severely under-developed (< 72% of target min) or lacking diagnostic points,
+  // and push at the end so actual economic/causal flaws remain prioritized at index 0.
+  if (quality.isUndersized && (quality.wordCount < Math.round(quality.minWords * 0.72) || weaknesses.length < 2)) {
+    const lengthWeakness = `At ${quality.wordCount} words, the response is concise relative to the typical ${quality.targetRangeText} depth; expanding each causal step in continuous prose will strengthen analytical depth.`;
     if (!weaknesses.some((w) => w.toLowerCase().includes("word") || w.toLowerCase().includes("underdeveloped") || w.toLowerCase().includes("compressed"))) {
-      weaknesses.unshift(lengthWeakness);
+      weaknesses.push(lengthWeakness);
     }
   }
 
