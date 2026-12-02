@@ -4,7 +4,12 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/backend/auth-middleware";
 import { supabaseAdmin } from "@/integrations/backend/client.server";
 import { PRELOADED_DATA_RESPONSE_PAPERS } from "@/lib/data-response/preloaded-papers";
-import { gradeFullDataResponsePaper } from "@/lib/data-response/marking-engine.server";
+import {
+  buildDataResponsePaperResult,
+  gradeFullDataResponsePaper,
+  markDataResponseQuestion,
+} from "@/lib/data-response/marking-engine.server";
+import type { QuestionEvaluationResult } from "@/lib/data-response/types";
 import { defaultSplitForMaxMark } from "@/lib/examiner/config";
 import { gradeEssay } from "@/lib/examiner/grade.server";
 import { getUserSubscriptionDetails } from "@/lib/subscription.server";
@@ -436,6 +441,274 @@ const GradeFullPaperInput = z.object({
   linkedMcqAttemptId: z.string().nullable().optional(),
 });
 
+const SectionAQuestionInput = z.object({
+  packageId: z.string().min(1),
+  questionNumber: z.string().min(1),
+  studentAnswer: z.string(),
+  priorAnswersSummary: z.string().optional(),
+  checkQuota: z.boolean().optional(),
+});
+
+const EssayPartInput = z.object({
+  partKey: z.string(),
+  partLabel: z.string(),
+  questionText: z.string(),
+  maxMark: z.number().int().min(4).max(20),
+  essayText: z.string(),
+});
+
+const GradeEssayPartInput = z.object({
+  packageId: z.string().min(1),
+  part: EssayPartInput,
+});
+
+const FinalizeFullPaperInput = z.object({
+  packageId: z.string().min(1),
+  examMode: z.enum(["combined", "written_only"]).default("combined"),
+  seriesId: z.string().optional().default("all_average"),
+  sectionAQuestionResults: z.record(z.unknown()),
+  sectionBChoice: z.object({
+    id: z.string(),
+    label: z.string(),
+    topic: z.string(),
+    parts: z.array(z.unknown()),
+  }),
+  sectionCChoice: z.object({
+    id: z.string(),
+    label: z.string(),
+    topic: z.string(),
+    parts: z.array(z.unknown()),
+  }),
+  mcqPaperId: z.string().nullable().optional(),
+  mcqAnswers: z.record(z.enum(["A", "B", "C", "D"])).optional(),
+  linkedMcqAttemptId: z.string().nullable().optional(),
+});
+
+async function gradeSingleEssayPart(params: {
+  admin: any;
+  supabase: any;
+  userId: string;
+  part: z.infer<typeof EssayPartInput>;
+}) {
+  const { admin, supabase, userId, part } = params;
+  const { stripEmptyAndBrokenDiagramTags } = await import("./diagram-detection");
+  const trimmed = stripEmptyAndBrokenDiagramTags(part.essayText || "").trim();
+  if (trimmed.length < 30) {
+    return {
+      partKey: part.partKey,
+      partLabel: part.partLabel,
+      questionText: part.questionText,
+      maxMark: part.maxMark,
+      awardedMark: 0,
+      essayText: trimmed,
+      grading: null,
+      wasBlank: true,
+    };
+  }
+  const split = defaultSplitForMaxMark(part.maxMark, undefined, part.questionText);
+  const outcome = await gradeEssay(admin || supabase, {
+    question: part.questionText,
+    essayText: trimmed,
+    maxMark: part.maxMark,
+    split,
+    pipelineTier: "frontier",
+    isBudgetTier: false,
+    userId,
+    skipSyllabusPreflight: true,
+  });
+  return {
+    partKey: part.partKey,
+    partLabel: part.partLabel,
+    questionText: part.questionText,
+    maxMark: part.maxMark,
+    awardedMark: outcome.grading.total_mark,
+    essayText: trimmed,
+    grading: outcome.grading,
+    wasBlank: false,
+  };
+}
+
+async function resolveMcqOutcome(params: {
+  supabase: any;
+  admin: any;
+  userId: string;
+  examMode: "combined" | "written_only";
+  linkedMcqAttemptId?: string | null;
+  mcqPaperId?: string | null;
+  mcqAnswers?: Record<string, "A" | "B" | "C" | "D">;
+}): Promise<FullPaperSubmissionResult["mcq"]> {
+  const { supabase, admin, userId, examMode, linkedMcqAttemptId, mcqPaperId, mcqAnswers } = params;
+  if (examMode !== "combined") return null;
+  if (linkedMcqAttemptId) {
+    const { data: attemptRow } = await supabase
+      .from("mcq_pdf_attempts")
+      .select("id, paper_id, title, score, total")
+      .eq("id", linkedMcqAttemptId)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (attemptRow) {
+      const score = Number((attemptRow as any).score ?? 0);
+      const total = Number((attemptRow as any).total ?? 30);
+      return {
+        source: "linked_attempt",
+        paperId: (attemptRow as any).paper_id ?? null,
+        paperTitle: String((attemptRow as any).title),
+        score,
+        total,
+        percentage: total > 0 ? Math.round((score / total) * 100) : 0,
+      };
+    }
+  } else if (mcqPaperId) {
+    const { data: mcqRow } = await admin
+      .from("mcq_pdf_papers")
+      .select("id, title, answer_key")
+      .eq("id", mcqPaperId)
+      .maybeSingle();
+    if (mcqRow && mcqRow.answer_key) {
+      const numericAnswers: Record<number, "A" | "B" | "C" | "D"> = {};
+      for (const [k, v] of Object.entries(mcqAnswers ?? {})) {
+        const n = Number(k);
+        if (Number.isFinite(n) && n >= 1) numericAnswers[n] = v;
+      }
+      return scoreMcqAnswers({
+        paperId: String(mcqRow.id),
+        paperTitle: String(mcqRow.title),
+        answers: numericAnswers,
+        answerKey: mcqRow.answer_key as Record<string, "A" | "B" | "C" | "D">,
+      });
+    }
+  }
+  return null;
+}
+
+async function persistFullPaperOutcome(admin: any, userId: string, packageId: string, outcome: FullPaperSubmissionResult) {
+  try {
+    await admin.from("definitions").insert({
+      term: `${FULL_PAPER_DEF_PREFIX}${userId}_${outcome.id}`,
+      definition_text: JSON.stringify(outcome),
+      category: "full_paper_attempt",
+      source_label: packageId,
+    });
+  } catch (err) {
+    console.warn("[full-paper] Could not persist attempt:", err);
+  }
+}
+
+/** Grades one Section A Data Response sub-question in its own isolated Worker invocation. */
+export const gradeFullPaperSectionAQuestion = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => SectionAQuestionInput.parse(input))
+  .handler(async ({ data, context }) => {
+    const { userId } = context;
+    const drPaper = PRELOADED_DATA_RESPONSE_PAPERS.find((p) => p.id === data.packageId);
+    if (!drPaper) {
+      throw new Error(`Full Paper package "${data.packageId}" not found.`);
+    }
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context, { requireEssayQuota: Boolean(data.checkQuota) });
+
+    const question = drPaper.questions.find(
+      (q) => q.number === data.questionNumber || q.id === data.questionNumber,
+    );
+    if (!question) {
+      throw new Error(`Section A question "${data.questionNumber}" not found in "${data.packageId}".`);
+    }
+
+    const questionResult = await markDataResponseQuestion({
+      extract: drPaper.extract,
+      question,
+      studentAnswer: data.studentAnswer.trim(),
+      priorAnswersSummary: data.priorAnswersSummary,
+      userId,
+    });
+
+    return { questionResult };
+  });
+
+/** Grades one Section B or C essay part in its own isolated Worker invocation using V10-Frontier. */
+export const gradeFullPaperEssayPart = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => GradeEssayPartInput.parse(input))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const admin = supabaseAdmin as any;
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context);
+
+    const partResult = await gradeSingleEssayPart({
+      admin,
+      supabase,
+      userId,
+      part: data.part,
+    });
+
+    return { partResult };
+  });
+
+/** Compiles graded Section A/B/C parts, scores paired MCQ, persists attempt, and returns Statement of Results. */
+export const finalizeFullPaperAttempt = createServerFn({ method: "POST" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: unknown) => FinalizeFullPaperInput.parse(input))
+  .handler(async ({ data, context }) => {
+    const { supabase, userId } = context;
+    const admin = supabaseAdmin as any;
+
+    const drPaper = PRELOADED_DATA_RESPONSE_PAPERS.find((p) => p.id === data.packageId);
+    if (!drPaper) {
+      throw new Error(`Full Paper package "${data.packageId}" not found.`);
+    }
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context);
+
+    const sectionAResult = buildDataResponsePaperResult({
+      paper: drPaper,
+      questionResults: data.sectionAQuestionResults as Record<string, QuestionEvaluationResult>,
+    });
+
+    const buildEssaySection = (
+      section: "B" | "C",
+      choice: typeof data.sectionBChoice,
+    ): FullPaperSectionEssayResult => {
+      const parts = choice.parts as FullPaperSectionEssayResult["parts"];
+      return {
+        section,
+        choiceId: choice.id,
+        choiceLabel: choice.label,
+        topic: choice.topic,
+        awardedMark: parts.reduce((s, p) => s + Number(p.awardedMark ?? 0), 0),
+        maxMark: parts.reduce((s, p) => s + Number(p.maxMark ?? 0), 0),
+        parts,
+      };
+    };
+
+    const mcqResult = await resolveMcqOutcome({
+      supabase,
+      admin,
+      userId,
+      examMode: data.examMode,
+      linkedMcqAttemptId: data.linkedMcqAttemptId,
+      mcqPaperId: data.mcqPaperId,
+      mcqAnswers: data.mcqAnswers,
+    });
+
+    const isAs = drPaper.qualificationLevel === "as";
+    const outcome = computeFullPaperOutcome({
+      packageId: drPaper.id,
+      packageTitle: `${isAs ? "AS Paper 2 + Paper 1" : "A Level Paper 4 + Paper 3"} · ${drPaper.seriesLabel}`,
+      qualificationLevel: drPaper.qualificationLevel,
+      examMode: data.examMode,
+      seriesId: data.seriesId,
+      sectionA: sectionAResult,
+      sectionB: buildEssaySection("B", data.sectionBChoice),
+      sectionC: buildEssaySection("C", data.sectionCChoice),
+      mcq: mcqResult,
+      pipelineVersion: "V10-Frontier",
+    });
+
+    await persistFullPaperOutcome(admin, userId, drPaper.id, outcome);
+    return { result: outcome };
+  });
+
 export const gradeFullPaperAttempt = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((input: unknown) => GradeFullPaperInput.parse(input))
@@ -451,54 +724,13 @@ export const gradeFullPaperAttempt = createServerFn({ method: "POST" })
     const { requirePaidProAccess } = await import("./pro-guard.server");
     await requirePaidProAccess(context, { requireEssayQuota: true });
 
-    const isLiteTier = false;
-    const pipelineTier = "frontier" as const;
-
-    const { stripEmptyAndBrokenDiagramTags } = await import("./diagram-detection");
-
     const gradeSectionChoice = async (
       section: "B" | "C",
       choice: typeof data.sectionBChoice,
     ): Promise<FullPaperSectionEssayResult> => {
       const partResults = await Promise.all(
-        choice.parts.map(async (part) => {
-          const trimmed = stripEmptyAndBrokenDiagramTags(part.essayText || "").trim();
-          if (trimmed.length < 30) {
-            return {
-              partKey: part.partKey,
-              partLabel: part.partLabel,
-              questionText: part.questionText,
-              maxMark: part.maxMark,
-              awardedMark: 0,
-              essayText: trimmed,
-              grading: null,
-              wasBlank: true,
-            };
-          }
-          const split = defaultSplitForMaxMark(part.maxMark, undefined, part.questionText);
-          const outcome = await gradeEssay(admin || supabase, {
-            question: part.questionText,
-            essayText: trimmed,
-            maxMark: part.maxMark,
-            split,
-            pipelineTier,
-            isBudgetTier: isLiteTier,
-            userId,
-            skipSyllabusPreflight: true,
-          });
-          return {
-            partKey: part.partKey,
-            partLabel: part.partLabel,
-            questionText: part.questionText,
-            maxMark: part.maxMark,
-            awardedMark: outcome.grading.total_mark,
-            essayText: trimmed,
-            grading: outcome.grading,
-            wasBlank: false,
-          };
-        }),
+        choice.parts.map((part) => gradeSingleEssayPart({ admin, supabase, userId, part })),
       );
-
       return {
         section,
         choiceId: choice.id,
@@ -510,7 +742,6 @@ export const gradeFullPaperAttempt = createServerFn({ method: "POST" })
       };
     };
 
-    // Grade Section A (Data Response), Section B (Micro Essay), Section C (Macro Essay) in parallel!
     const [sectionAResult, sectionBResult, sectionCResult] = await Promise.all([
       gradeFullDataResponsePaper({
         paper: drPaper,
@@ -521,49 +752,15 @@ export const gradeFullPaperAttempt = createServerFn({ method: "POST" })
       gradeSectionChoice("C", data.sectionCChoice),
     ]);
 
-    // Score or import paired MCQ paper (Paper 1 for AS / Paper 3 for A2)
-    let mcqResult: FullPaperSubmissionResult["mcq"] = null;
-    if (data.examMode === "combined") {
-      if (data.linkedMcqAttemptId) {
-        const { data: attemptRow } = await supabase
-          .from("mcq_pdf_attempts")
-          .select("id, paper_id, title, score, total")
-          .eq("id", data.linkedMcqAttemptId)
-          .eq("user_id", userId)
-          .maybeSingle();
-        if (attemptRow) {
-          const score = Number((attemptRow as any).score ?? 0);
-          const total = Number((attemptRow as any).total ?? 30);
-          mcqResult = {
-            source: "linked_attempt",
-            paperId: (attemptRow as any).paper_id ?? null,
-            paperTitle: String((attemptRow as any).title),
-            score,
-            total,
-            percentage: total > 0 ? Math.round((score / total) * 100) : 0,
-          };
-        }
-      } else if (data.mcqPaperId) {
-        const { data: mcqRow } = await admin
-          .from("mcq_pdf_papers")
-          .select("id, title, answer_key")
-          .eq("id", data.mcqPaperId)
-          .maybeSingle();
-        if (mcqRow && mcqRow.answer_key) {
-          const numericAnswers: Record<number, "A" | "B" | "C" | "D"> = {};
-          for (const [k, v] of Object.entries(data.mcqAnswers ?? {})) {
-            const n = Number(k);
-            if (Number.isFinite(n) && n >= 1) numericAnswers[n] = v;
-          }
-          mcqResult = scoreMcqAnswers({
-            paperId: String(mcqRow.id),
-            paperTitle: String(mcqRow.title),
-            answers: numericAnswers,
-            answerKey: mcqRow.answer_key as Record<string, "A" | "B" | "C" | "D">,
-          });
-        }
-      }
-    }
+    const mcqResult = await resolveMcqOutcome({
+      supabase,
+      admin,
+      userId,
+      examMode: data.examMode,
+      linkedMcqAttemptId: data.linkedMcqAttemptId,
+      mcqPaperId: data.mcqPaperId,
+      mcqAnswers: data.mcqAnswers,
+    });
 
     const isAs = drPaper.qualificationLevel === "as";
     const outcome = computeFullPaperOutcome({
@@ -576,20 +773,10 @@ export const gradeFullPaperAttempt = createServerFn({ method: "POST" })
       sectionB: sectionBResult,
       sectionC: sectionCResult,
       mcq: mcqResult,
-      pipelineVersion: isLiteTier ? "V10-Lite" : "V10-Frontier",
+      pipelineVersion: "V10-Frontier",
     });
 
-    // Persist complete full-paper results sheet reliably in DB
-    try {
-      await admin.from("definitions").insert({
-        term: `${FULL_PAPER_DEF_PREFIX}${userId}_${outcome.id}`,
-        definition_text: JSON.stringify(outcome),
-        category: "full_paper_attempt",
-        source_label: drPaper.id,
-      });
-    } catch (err) {
-      console.warn("[full-paper] Could not persist attempt:", err);
-    }
+    await persistFullPaperOutcome(admin, userId, drPaper.id, outcome);
 
     return { result: outcome };
   });

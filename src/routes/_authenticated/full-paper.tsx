@@ -62,7 +62,9 @@ import {
   type CambridgeSeriesId,
 } from "@/lib/cambridge-thresholds";
 import {
-  gradeFullPaperAttempt,
+  finalizeFullPaperAttempt,
+  gradeFullPaperEssayPart,
+  gradeFullPaperSectionAQuestion,
   listFullPaperPackages,
   listMyFullPaperAttempts,
 } from "@/lib/full-paper.functions";
@@ -155,7 +157,9 @@ function targetWordGuide(maxMark: number): string {
 function FullPaperSimulatorPage() {
   const queryClient = useQueryClient();
   const listPackagesFn = useServerFn(listFullPaperPackages);
-  const gradeFullPaperFn = useServerFn(gradeFullPaperAttempt);
+  const gradeSectionAQuestionFn = useServerFn(gradeFullPaperSectionAQuestion);
+  const gradeEssayPartFn = useServerFn(gradeFullPaperEssayPart);
+  const finalizeFullPaperFn = useServerFn(finalizeFullPaperAttempt);
   const listHistoryFn = useServerFn(listMyFullPaperAttempts);
 
   const packagesQuery = useQuery({
@@ -194,6 +198,8 @@ function FullPaperSimulatorPage() {
   const [timerPaused, setTimerPaused] = useState<boolean>(false);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState<boolean>(false);
+  const [markingStageLabel, setMarkingStageLabel] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Results state
   const [activeResult, setActiveResult] = useState<FullPaperSubmissionResult | null>(null);
@@ -416,6 +422,37 @@ function FullPaperSimulatorPage() {
         throw new Error("Please select a valid Full Paper package first.");
       }
 
+      setSubmitError(null);
+
+      // Step 1: Grade each Section A Data Response sub-question in its own Worker invocation (keeps Own Figure Rule intact and avoids Worker subrequest caps)
+      const secAResults: Record<string, any> = {};
+      const priorSnippets: string[] = [];
+      const secAQuestions = selectedPackage.sectionA.questions;
+      for (let i = 0; i < secAQuestions.length; i++) {
+        const q = secAQuestions[i]!;
+        setMarkingStageLabel(
+          `1/4 · Marking Section A Data Response (${q.number}, ${i + 1}/${secAQuestions.length})...`,
+        );
+        const studentAnswer = (sectionAAnswers[q.number] ?? sectionAAnswers[q.id] ?? "").trim();
+        const { questionResult } = await gradeSectionAQuestionFn({
+          data: {
+            packageId: selectedPackage.id,
+            questionNumber: q.number,
+            studentAnswer,
+            priorAnswersSummary: priorSnippets.length > 0 ? priorSnippets.join("\n") : undefined,
+            checkQuota: i === 0,
+          },
+        });
+        secAResults[q.number] = questionResult;
+        if (studentAnswer.length > 0) {
+          priorSnippets.push(
+            `${q.number}: ${studentAnswer.slice(0, 180)} (awarded ${questionResult.awardedMark}/${q.maxMark})`,
+          );
+        }
+      }
+
+      // Step 2: Grade Section B essay part(s) — each part runs in its own V10-Frontier Worker invocation
+      setMarkingStageLabel("2/4 · Marking Section B Micro Essays (V10-Frontier)...");
       const secBPartsPayload = activeSecBChoice.parts.map((part) => ({
         partKey: part.partKey,
         partLabel: part.partLabel,
@@ -423,7 +460,17 @@ function FullPaperSimulatorPage() {
         maxMark: part.maxMark,
         essayText: sectionBAnswers[`${activeSecBChoice.id}:${part.partKey}`] ?? "",
       }));
+      const secBGradedParts = await Promise.all(
+        secBPartsPayload.map(async (part) => {
+          const { partResult } = await gradeEssayPartFn({
+            data: { packageId: selectedPackage.id, part },
+          });
+          return partResult;
+        }),
+      );
 
+      // Step 3: Grade Section C essay part(s) — each part runs in its own V10-Frontier Worker invocation
+      setMarkingStageLabel("3/4 · Marking Section C Macro Essays (V10-Frontier)...");
       const secCPartsPayload = activeSecCChoice.parts.map((part) => ({
         partKey: part.partKey,
         partLabel: part.partLabel,
@@ -431,24 +478,34 @@ function FullPaperSimulatorPage() {
         maxMark: part.maxMark,
         essayText: sectionCAnswers[`${activeSecCChoice.id}:${part.partKey}`] ?? "",
       }));
+      const secCGradedParts = await Promise.all(
+        secCPartsPayload.map(async (part) => {
+          const { partResult } = await gradeEssayPartFn({
+            data: { packageId: selectedPackage.id, part },
+          });
+          return partResult;
+        }),
+      );
 
-      const response = await gradeFullPaperFn({
+      // Step 4: Score paired MCQ and compile official Statement of Results
+      setMarkingStageLabel("4/4 · Scoring MCQ & Compiling Statement of Results...");
+      const response = await finalizeFullPaperFn({
         data: {
           packageId: selectedPackage.id,
           examMode,
           seriesId,
-          sectionAAnswers,
+          sectionAQuestionResults: secAResults,
           sectionBChoice: {
             id: activeSecBChoice.id,
             label: activeSecBChoice.label,
             topic: activeSecBChoice.topic,
-            parts: secBPartsPayload,
+            parts: secBGradedParts,
           },
           sectionCChoice: {
             id: activeSecCChoice.id,
             label: activeSecCChoice.label,
             topic: activeSecCChoice.topic,
-            parts: secCPartsPayload,
+            parts: secCGradedParts,
           },
           mcqPaperId:
             examMode === "combined" && mcqMode === "live_exam" ? selectedMcqPaperId || null : null,
@@ -462,6 +519,8 @@ function FullPaperSimulatorPage() {
       return response.result;
     },
     onSuccess: (result) => {
+      setMarkingStageLabel(null);
+      setSubmitError(null);
       setConfirmSubmitOpen(false);
       setActiveResult(result);
       setResultsSeriesOverride(result.seriesId);
@@ -480,8 +539,11 @@ function FullPaperSimulatorPage() {
       );
     },
     onError: (err) => {
+      const message = err instanceof Error ? err.message : "Failed to grade full paper attempt.";
+      setMarkingStageLabel(null);
+      setSubmitError(message);
       setConfirmSubmitOpen(false);
-      toast.error(err instanceof Error ? err.message : "Failed to grade full paper attempt.");
+      toast.error(message);
     },
   });
 
@@ -1318,6 +1380,24 @@ function FullPaperSimulatorPage() {
           </div>
         </div>
 
+        {/* Submission Error Banner */}
+        {submitError && !gradeMutation.isPending && (
+          <Card className="border-rose-500/40 bg-rose-500/10">
+            <CardContent className="p-4 flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 text-sm text-rose-600 dark:text-rose-400">
+                <XCircle className="size-5 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-semibold">Examination Grading Interrupted</p>
+                  <p className="text-xs mt-0.5">{submitError}</p>
+                </div>
+              </div>
+              <Button variant="ghost" size="sm" onClick={() => setSubmitError(null)}>
+                Dismiss
+              </Button>
+            </CardContent>
+          </Card>
+        )}
+
         {/* Grading Progress Banner */}
         {gradeMutation.isPending && (
           <Card className="border-primary/40 bg-primary/5">
@@ -1325,10 +1405,10 @@ function FullPaperSimulatorPage() {
               <Loader2 className="size-6 animate-spin text-primary shrink-0" />
               <div className="space-y-1">
                 <p className="text-sm font-bold text-foreground">
-                  Marking Your Full Cambridge 9708 Examination in Parallel...
+                  {markingStageLabel || "Marking Your Full Cambridge 9708 Examination..."}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  Section A Data Response Engine + V10 Essay Grader (Sections B & C) + Official MCQ Key Scoring are running concurrently. Please keep this tab open.
+                  Section A Data Response + V10-Frontier Essays (Sections B &amp; C) + Official MCQ Key Scoring run step-by-step across isolated requests. Please keep this tab open.
                 </p>
               </div>
             </CardContent>
@@ -1953,7 +2033,7 @@ function FullPaperSimulatorPage() {
                 {gradeMutation.isPending ? (
                   <>
                     <Loader2 className="size-4 animate-spin" />
-                    Marking...
+                    {markingStageLabel ? markingStageLabel.replace(/\.\.\.$/, "") : "Marking"}...
                   </>
                 ) : (
                   <>
