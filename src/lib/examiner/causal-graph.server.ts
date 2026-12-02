@@ -294,7 +294,7 @@ const DEFINITION_RE =
   /\b(?:is\s+defined\s+as|refers?\s+to|is\s+(?:a|an)\s+(?:economic\s+)?(?:system|good|policy|tax|subsidy|market|situation|measure|rate|record)|is\s+the\s+(?:sustained|responsiveness|difference|situation|ability|process|value|total|cost\s+of\s+the\s+next\s+best|price\s+of\s+one\s+currency))\b/i;
 
 const DIAGRAM_MENTION_RE =
-  /\b(diagram|graph|figure|curve|axis|axes|pay[- ]?off\s+matrix|\[diagram)\b/i;
+  /\b(diagram|graph|figure\s*\d*|vertical\s+axis|horizontal\s+axis|x[- ]axis|y[- ]axis|pay[- ]?off\s+matrix)\b|\[\s*diagram\s*:/i;
 const DIAGRAM_LABEL_RE =
   /\b(P[0-3]|Q[0-3]|Y[0-3]|E[0-3]|S[0-3]|D[0-3]|Pe|Pmax|Pmin|Pb|Ps|Pm|Qe|Qs|Qd|Qm|AD[0-3]|AS[0-3]|SRAS[0-3]?|LRAS[0-3]?|MC[0-2]?|MR[0-2]?|AC[0-2]?|ATC[0-2]?|AR[0-2]?|MSC|MSB|MPC|MPB|DWL|area\s+[A-Z]{2,5}|triangle\s+[A-Z]{2,4}|from\s+[PQY][0-2e]\s+to\s+[PQY][1-3sd])\b/g;
 
@@ -440,9 +440,12 @@ export function runNeuroSymbolicAudit(essayText: string, _question?: string): Ne
     }
   }
 
-  // 4. Diagram-to-Text Integration Audit
-  const diagramPresent = DIAGRAM_MENTION_RE.test(essayText || "");
-  const labelMatches = Array.from(new Set((essayText || "").match(DIAGRAM_LABEL_RE) ?? []));
+  // 4. Diagram-to-Text Integration Audit (ignore empty/placeholder [DIAGRAM: none ...] tags)
+  const cleanedForDiagram = (essayText || "")
+    .replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*(?:none|n\/a|nil|no\s+diagram|image|custom\s+student)\b[^[\]]*\]/gi, " ")
+    .replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:[^[\]]*(?:no\s+diagram\s+(?:is\s+)?present|consists\s+entirely\s+of\s+(?:handwritten\s+)?text|nothing\s+visible)[^[\]]*\]/gi, " ");
+  const diagramPresent = DIAGRAM_MENTION_RE.test(cleanedForDiagram);
+  const labelMatches = Array.from(new Set(cleanedForDiagram.match(DIAGRAM_LABEL_RE) ?? []));
   const diagramLabelsIntegrated = labelMatches.length >= 2;
 
   // 5. Contextual AO3 Evaluative Depth Classifier

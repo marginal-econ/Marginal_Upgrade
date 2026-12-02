@@ -58,7 +58,8 @@ export async function runAntiFluencyAndGapAudit(options: {
 
 1. DE-STYLED SUBSTANCE AUDIT ("stripped_mark"):
    Ignore all eloquent transitions, academic phrasing, and length. Mentally reduce every paragraph to bare factual bullets (Cause -> Intermediate Step -> Outcome; Evaluation Condition -> Verdict). Score ONLY the surviving economic substance out of ${maxMark}.
-   - Note: Concise, plain-English timed scripts with complete mechanisms MUST still score high! Only penalise fluent-sounding fluff that hides missing steps.
+   - Note: Concise, plain-English or ESL timed scripts with complete mechanisms MUST score high! Ignore minor ESL verb slips ("actively finding jobs but cannot seek one" = cannot find one) or OCR typos ("causal" = casual unemployment). In Cambridge 9708, search, casual, and seasonal unemployment ARE official syllabus sub-types of frictional unemployment.
+   - Multi-part check: If the prompt asks for causes of TWO concepts ("X and Y") and one part is only 1–2 bare sentences without mechanism (e.g. no capital-labour replacement or occupational immobility), cap stripped_mark at ${maxMark === 8 ? "5" : maxMark === 12 ? "7" : "12"} whereas a script developing both parts with mechanisms and sub-types earns ${maxMark === 8 ? "6–7" : maxMark === 12 ? "9–11" : "15–18"}.
 
 2. NEXT-BAND GAP CHECK ("missing_core_barrier" & "top_band_justified"):
    What is the SINGLE biggest gap keeping this essay from full marks?

@@ -417,8 +417,16 @@ export async function transcribeWithGemini(
       .map((page) => [page.page, page.error ?? "No legible handwriting detected. Try a brighter, upright photo."]),
   );
 
+  const stripNoDiagramNoise = (raw: string): string =>
+    raw
+      .replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*(?:none|n\/a|nil|no\s+diagram)\b[^[\]]*\]/gi, "")
+      .replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:[^[\]]*(?:no\s+diagram\s+(?:is\s+)?present|consists\s+entirely\s+of\s+(?:handwritten\s+)?text|nothing\s+visible)[^[\]]*\]/gi, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
   const text = successfulResults
-    .map((page) => page.text!.trim())
+    .map((page) => stripNoDiagramNoise(page.text!))
+    .filter((t) => t.length > 0)
     .join("\n\n");
 
   if (!text || successfulResults.length === 0) {
@@ -429,7 +437,9 @@ export async function transcribeWithGemini(
 
   return {
     text,
-    pageTexts: results.map((page) => (page.text && !isBlankOrUnread(page.text) ? page.text : null)),
+    pageTexts: results.map((page) =>
+      page.text && !isBlankOrUnread(page.text) ? stripNoDiagramNoise(page.text) : null,
+    ),
     model: [...usedModels].join(", ") || GATEWAY_MODELS[0]!,
     pages: results.length,
     failedPages,

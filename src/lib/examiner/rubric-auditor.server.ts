@@ -60,8 +60,10 @@ YOUR TASK (GENERALIZABLE TO ANY 9708 QUESTION):
    - "asserted_generic": brief/repetitive caveats or a generic 1–2 sentence "it depends / uncertain / both effective" ending without contextual weighing.
    - "balanced_contextual": multiple developed counter-arguments with explicit criteria (elasticity, time lags, opportunity cost, state of economy) + clear conclusion.
    - "prioritised_judgement": sustained contextual weighing throughout + decisive prioritised judgement directly answering the prompt.
-5. Detect "unreferenced_diagram" (true if a diagram is present but NOT explained in the prose) and "off_focus_paragraphs" (count of substantial paragraphs explaining the WRONG/opposite policy direction or irrelevant topic).
-6. Output "rubric_estimated_mark" (int 0..${maxMark}) strictly aligned with Cambridge 9708 level descriptors (do NOT inflate descriptive Level 2 scripts into Level 3; do NOT crush valid Level 2 scripts into Level 1).
+5. Detect "unreferenced_diagram" (STRICTLY false unless an explicit [DIAGRAM: ...] block exists in the essay and is NOT explained in prose — NEVER set true when no diagram is present!) and "off_focus_paragraphs" (count of substantial paragraphs explaining the WRONG/opposite policy direction or irrelevant topic).
+6. Output "rubric_estimated_mark" (int 0..${maxMark}) strictly aligned with Cambridge 9708 level descriptors:
+   - Tolerate minor ESL phrasing ("cannot seek one" = cannot find one) and OCR/phonetic spelling ("causal" for "casual" when examples prove intent) — award full AO1 credit when target prompt terms are accurately defined.
+   - Enforce two-part balance: if the prompt asks for causes/effects of TWO concepts ("X and Y") and one part is only 1–2 thin sentences while another essay develops both parts, cap lopsided responses in the middle of Level 2 (e.g. 4–5/8) and reward balanced multi-part responses higher (6–7/8).
 
 Return ONLY valid JSON:
 {

@@ -228,11 +228,28 @@ const POPULAR_DRAGGABLE_DIAGRAMS = [
 ];
 
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  capAndDeduplicateDiagramTags,
+  countPureEssayWords,
   extractDiagramReferences,
+  stripEmptyAndBrokenDiagramTags,
   type DiagramRefMatch,
   type DiagramRefResult,
   GENERIC_ECONOMICS_VOCAB,
 } from "@/lib/diagram-detection";
+import {
+  checkTariffMismatch,
+  detectQuestionTariff,
+  type EssayCategory,
+} from "@/lib/examiner/tariff-detector";
+import { questionRequiresDiagram } from "@/lib/examiner/writing-quality";
 export { extractDiagramReferences, type DiagramRefMatch, type DiagramRefResult, GENERIC_ECONOMICS_VOCAB };
 
 
@@ -298,14 +315,14 @@ function GradePage() {
   });
 
   const [essayText, setEssayText] = useState(() => {
-    if (search.text) return cleanMathDollarSigns(search.text);
+    if (search.text) return stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(search.text));
     if (typeof window !== "undefined") {
       try {
         const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
         if (saved) {
           const parsed = JSON.parse(saved);
           if (parsed.essayText) {
-            let cleaned = cleanMathDollarSigns(parsed.essayText);
+            let cleaned = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(parsed.essayText));
             cleaned = cleaned.replace(/^\s*\((?:Diagram:\s*)?[^)]+\)\s*(?=[A-Z])/i, "");
             return cleaned;
           }
@@ -353,6 +370,31 @@ function GradePage() {
     }
     return "12";
   });
+
+  // Track whether the candidate manually overrode the tariff for the CURRENT question
+  const manualTariffQuestionRef = useRef<string | null>(
+    search.marks || search.essayType ? (search.q ?? "") : null,
+  );
+  const [tariffMismatchOpen, setTariffMismatchOpen] = useState(false);
+
+  const detectedTariff = useMemo(
+    () =>
+      detectQuestionTariff(question, {
+        matchedMaxMark: (groundingQuery.data as any)?.matchedMaxMark ?? null,
+      }),
+    [question, (groundingQuery.data as any)?.matchedMaxMark],
+  );
+
+  // Automatically select the right Cambridge tariff whenever a new question is entered/pasted,
+  // unless the student explicitly clicked the tariff selector for this exact question.
+  useEffect(() => {
+    const normQ = question.trim();
+    if (!normQ || !detectedTariff) return;
+    if (manualTariffQuestionRef.current === normQ) return;
+    if (detectedTariff.confidence === "high" || detectedTariff.confidence === "medium") {
+      setEssayCategory(detectedTariff.category);
+    }
+  }, [question, detectedTariff]);
 
   // Keep maxMark synchronized with essayCategory
   useEffect(() => {
@@ -646,9 +688,30 @@ function GradePage() {
     };
   }
 
+  const maxAllowedDiagrams = essayCategory === "20" ? 2 : 1;
+  const totalActiveDiagrams = diagrams.length + inTextDiagrams.matches.length;
+
+  function canAttachAnotherDiagram(): boolean {
+    if (totalActiveDiagrams >= maxAllowedDiagrams) {
+      toast.info(
+        maxAllowedDiagrams === 1
+          ? "8-mark and 12-mark essays use at most 1 diagram. Remove your current diagram first if you wish to replace it."
+          : "20-mark essays use at most 2 diagrams. Remove an existing diagram first if you wish to replace it.",
+      );
+      return false;
+    }
+    return true;
+  }
+
   function handleDropAtSlot(slotIndex: number, diagramTitle: string, catalogId?: string) {
     const cleanTitle = diagramTitle.trim();
     if (!cleanTitle) return;
+    if (!canAttachAnotherDiagram()) {
+      setDraggingDiagram(null);
+      setHoveredDropSlot(null);
+      setPlacementPickerDiagram(null);
+      return;
+    }
 
     const tagToInsert = `(Diagram: ${cleanTitle})`;
     const rawParas = essayText
@@ -697,6 +760,7 @@ function GradePage() {
   }
 
   function insertDiagramAtCursor(entry: DiagramEntry | { id: string; title: string }) {
+    if (!canAttachAnotherDiagram()) return;
     const textarea = essayInputRef.current;
     const tagToInsert = ` (Diagram: ${entry.title}) `;
     if (textarea && document.activeElement === textarea && textarea.selectionStart > 0) {
@@ -731,6 +795,7 @@ function GradePage() {
       toast.error("Please enter a diagram title.");
       return;
     }
+    if (!canAttachAnotherDiagram()) return;
     const textarea = essayInputRef.current;
     const tagToInsert = ` (Diagram: ${cleanTitle}) `;
     if (textarea && document.activeElement === textarea && textarea.selectionStart > 0) {
@@ -883,18 +948,24 @@ function GradePage() {
     mutationFn: ({ image, label }: { image: string; label?: string }) =>
       describeDiagramImg({ data: { image } }).then((res) => ({ ...res, label, image })),
     onSuccess: (data) => {
-      const cleanLabel = (data.label || "Uploaded Diagram").replace(/\.[^/.]+$/, "");
+      // Extract the real economics diagram name from `[DIAGRAM: <name> | ...]` instead of raw filename like `Image.png`
+      const parsedHead = data.tag
+        ?.match(/^\[\s*DIAGRAM\s*:\s*([^\]|]+)/i)?.[1]
+        ?.trim();
+      const fallbackLabel = (data.label || "Uploaded Diagram").replace(/\.[^/.]+$/, "");
+      const cleanLabel =
+        parsedHead && !/^(?:none|image|photo|picture|custom)$/i.test(parsedHead)
+          ? parsedHead
+          : fallbackLabel;
+
       setDiagrams((current) => [
-        ...current,
+        ...current.slice(0, Math.max(0, maxAllowedDiagrams - 1)),
         { id: crypto.randomUUID(), label: cleanLabel, tag: data.tag, imageUrl: data.image },
       ]);
-      setEssayText((prev: string) => {
-        const trimmed = cleanMathDollarSigns(prev).trim();
-        return trimmed ? `${trimmed}\n\n(Diagram: ${cleanLabel})\n\n` : `(Diagram: ${cleanLabel})\n\n`;
-      });
+      // Do NOT inject `(Diagram: Image)` into essayText — `diagrams` already carries the full structured `[DIAGRAM: ...]` tag cleanly!
       setDiagramMode("none");
       setDiagramDrawerOpen(false);
-      toast.success(`Diagram image "${cleanLabel}" analyzed and positioned in your essay.`);
+      toast.success(`Diagram "${cleanLabel}" analyzed and attached.`);
     },
     onError: (error: Error) => toast.error(error.message),
   });
@@ -902,21 +973,29 @@ function GradePage() {
   const describeDiagramUrlMutation = useMutation({
     mutationFn: (url: string) => describeDiagramLink({ data: { url } }).then((res) => ({ ...res, url })),
     onSuccess: (data) => {
+      const parsedHead = data.tag?.match(/^\[\s*DIAGRAM\s*:\s*([^\]|]+)/i)?.[1]?.trim() || "Diagram from URL";
       setDiagrams((current) => [
-        ...current,
-        { id: crypto.randomUUID(), label: "Diagram from URL", tag: data.tag, imageUrl: data.url },
+        ...current.slice(0, Math.max(0, maxAllowedDiagrams - 1)),
+        { id: crypto.randomUUID(), label: parsedHead, tag: data.tag, imageUrl: data.url },
       ]);
       setDiagramUrl("");
       setDiagramMode("none");
       setDiagramDrawerOpen(false);
-      toast.success("Diagram read and embedded in your essay.");
+      toast.success("Diagram read and attached to your essay.");
     },
     onError: (error: Error) => toast.error(error.message),
   });
 
   function handleDiagramFiles(files: FileList | File[] | null | undefined) {
     if (!files || files.length === 0) return;
-    const fileArray = Array.from(files);
+    if (!canAttachAnotherDiagram()) return;
+    const remainingSlots = Math.max(0, maxAllowedDiagrams - totalActiveDiagrams);
+    const fileArray = Array.from(files).slice(0, Math.max(1, remainingSlots));
+    if (files.length > fileArray.length) {
+      toast.info(
+        `Only ${fileArray.length} diagram image allowed for this ${maxMark}-mark tariff (extra files skipped).`,
+      );
+    }
     for (const file of fileArray) {
       const isImage =
         file.type.startsWith("image/") ||
@@ -992,30 +1071,31 @@ function GradePage() {
   });
 
   const mutation = useMutation({
-    mutationFn: () => {
-      // Resolve any in-text diagram references (e.g. (Diagram: Subsidy), (Figure: ...), [DIAGRAM: ...])
-      const inText = extractDiagramReferences(essayText);
-      const combinedDiagramTags = [
-        ...diagrams.map((d) => d.tag),
-        ...inText.detectedTags,
-      ];
-      const uniqueTags = Array.from(new Set(combinedDiagramTags));
-      const diagramRef = uniqueTags.length > 0 ? uniqueTags.join("\n\n") : undefined;
+    mutationFn: (overrideCat?: EssayCategory) => {
+      const effectiveCategory: EssayCategory = overrideCat ?? essayCategory;
+      const effectiveMaxMark =
+        effectiveCategory === "8_legacy" || effectiveCategory === "8_eval"
+          ? 8
+          : effectiveCategory === "20"
+            ? 20
+            : 12;
+      const cap = effectiveMaxMark >= 20 ? 2 : 1;
 
-      let essayToGrade = essayText;
-      for (const rep of inText.inlineReplacements) {
-        if (!essayToGrade.includes(rep.tag)) {
-          essayToGrade = essayToGrade.replace(rep.matchText, `\n\n${rep.tag}\n\n`);
-        }
-      }
-      essayToGrade = cleanMathDollarSigns(essayToGrade);
+      // Send clean student prose without expanding tags twice on client + server;
+      // server-side `gradeEssaySubmission` expands inline `(Diagram: ...)` and attaches capped tags cleanly.
+      const cleanEssay = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(essayText));
+      const cappedAttachedTags = capAndDeduplicateDiagramTags(
+        diagrams.map((d) => d.tag),
+        cap,
+      );
+      const diagramRef = cappedAttachedTags.length > 0 ? cappedAttachedTags.join("\n\n") : undefined;
 
       return grade({
         data: {
           question,
-          essayText: essayToGrade,
-          maxMark: essayCategory === "8_legacy" || essayCategory === "8_eval" ? 8 : Number(maxMark),
-          essayType: essayCategory,
+          essayText: cleanEssay,
+          maxMark: effectiveMaxMark,
+          essayType: effectiveCategory,
           auditPass,
           diagramReference: diagramRef,
           markSchemeImageDataUrls:
@@ -1053,7 +1133,7 @@ function GradePage() {
     }
   }, [mutation.isPending, result]);
 
-  const words = essayText.trim() ? essayText.trim().split(/\s+/).length : 0;
+  const words = useMemo(() => countPureEssayWords(essayText), [essayText]);
 
   // Any edit to the essay after a check invalidates it, so a stale "clean"
   // result can never be carried into a since-edited essay.
@@ -1061,6 +1141,7 @@ function GradePage() {
   const readyToMark = !spellCheckEnabled || (writingCheck !== null && !checkIsStale);
 
   function applyLibraryDiagram(id: string) {
+    if (!canAttachAnotherDiagram()) return;
     const entry = diagramLibraryQuery.data?.find((item) => item.id === id);
     if (!entry) return;
     const curves = entry.curveLabels.filter(Boolean).join(", ") || "not specified";
@@ -1068,7 +1149,10 @@ function GradePage() {
       `[DIAGRAM: ${entry.title} | axes: ${entry.yLabel} (y) / ${entry.xLabel} (x) | ` +
       `curves: ${curves} | labels: as per the standard ${entry.title} diagram | ` +
       `accuracy: reference diagram selected from the diagram library by the student — verify it is correctly applied to their written argument]`;
-    setDiagrams((current) => [...current, { id: crypto.randomUUID(), label: entry.title, tag }]);
+    setDiagrams((current) => [
+      ...current.slice(0, Math.max(0, maxAllowedDiagrams - 1)),
+      { id: crypto.randomUUID(), label: entry.title, tag },
+    ]);
     setDiagramLibraryId("");
     setDiagramMode("none");
   }
@@ -1077,17 +1161,34 @@ function GradePage() {
     setDiagrams((current) => current.filter((d) => d.id !== id));
   }
 
-  function handleMarkClick(options?: { skipDiagramCheck?: boolean }) {
-    // Prompt user only if no diagram has been attached or referenced in brackets yet
+  const activeTariffMismatch = useMemo(
+    () => checkTariffMismatch(essayCategory, detectedTariff),
+    [essayCategory, detectedTariff],
+  );
+
+  function handleMarkClick(options?: {
+    skipDiagramCheck?: boolean;
+    skipTariffCheck?: boolean;
+    overrideCategory?: EssayCategory;
+  }) {
+    const effectiveCategory = options?.overrideCategory ?? essayCategory;
+
+    // 1. Tariff mismatch guard: catch accidental 8m-in-12m / 12m-in-8m / 20m-in-12m before grading!
+    if (!options?.skipTariffCheck && !options?.overrideCategory && activeTariffMismatch?.hasMismatch) {
+      setTariffMismatchOpen(true);
+      return;
+    }
+
+    // 2. Prompt for diagram ONLY when the question explicitly requests a diagram ("With the help of a diagram...")
     const { matches } = extractDiagramReferences(essayText);
     const hasAnyDiagram = diagrams.length > 0 || matches.length > 0;
 
-    if (!options?.skipDiagramCheck && !hasAnyDiagram) {
+    if (!options?.skipDiagramCheck && questionRequiresDiagram(question) && !hasAnyDiagram) {
       setDiagramPromptOpen(true);
       return;
     }
 
-    mutation.mutate();
+    mutation.mutate(effectiveCategory);
   }
 
   const tourSteps: TourStep[] = useMemo(
@@ -1255,6 +1356,7 @@ function GradePage() {
                   key={opt.value}
                   type="button"
                   onClick={() => {
+                    manualTariffQuestionRef.current = question.trim();
                     setEssayCategory(opt.value);
                     setWritingCheck(null);
                   }}
@@ -1556,6 +1658,55 @@ function GradePage() {
                           Calibrated
                         </Badge>
                       </div>
+                    )}
+
+                    {/* Auto-Detected Cambridge Question Tariff & Mismatch Guard */}
+                    {detectedTariff && (
+                      activeTariffMismatch?.hasMismatch ? (
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 animate-in fade-in duration-200 w-full min-w-0">
+                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                            <AlertTriangle className="size-4 text-amber-400 shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="font-bold text-amber-200">
+                                Tariff Mismatch Detected
+                              </div>
+                              <div className="text-[11px] text-amber-300/90 leading-relaxed">
+                                {activeTariffMismatch.message}
+                              </div>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => {
+                              manualTariffQuestionRef.current = null;
+                              setEssayCategory(activeTariffMismatch.suggestedCategory);
+                              setWritingCheck(null);
+                              toast.success(`Switched to ${activeTariffMismatch.suggestedLabel}`);
+                            }}
+                            className="h-7 px-3 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 shrink-0 cursor-pointer"
+                          >
+                            Switch to {detectedTariff.maxMark}M
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.05] px-3 py-2 text-[11px] text-foreground/90 w-full min-w-0">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Scale className="size-3.5 text-primary shrink-0" />
+                            <span className="truncate">
+                              <strong className="text-foreground">Auto-detected tariff:</strong>{" "}
+                              {detectedTariff.label}
+                            </span>
+                          </div>
+                          <Badge variant="outline" className="border-primary/35 bg-primary/10 text-primary text-[10px] font-mono shrink-0">
+                            {detectedTariff.source === "past_paper_db"
+                              ? "Past Paper Match"
+                              : detectedTariff.source === "explicit_tag"
+                                ? "Explicit Tag"
+                                : "Command Grammar"}
+                          </Badge>
+                        </div>
+                      )
                     )}
                   </div>
 
@@ -2482,7 +2633,8 @@ function GradePage() {
                   <HandwritingUpload
                     hint={question}
                     onText={(text) => {
-                      const formatted = autoParagraphText(cleanMathDollarSigns(text));
+                      const sanitized = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(text));
+                      const formatted = autoParagraphText(sanitized);
                       setEssayText((current: string) => (current.trim() ? `${current.trim()}\n\n${formatted}` : formatted));
                       setWritingCheck(null);
                       setOcrDrawerOpen(false);
@@ -2748,6 +2900,51 @@ function GradePage() {
             }}
             onProceedAnyway={() => handleMarkClick({ skipDiagramCheck: true })}
           />
+
+          <Dialog open={tariffMismatchOpen} onOpenChange={setTariffMismatchOpen}>
+            <DialogContent className="sm:max-w-md rounded-2xl border-amber-500/40">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-base font-bold">
+                  <AlertTriangle className="size-4 text-amber-400 shrink-0" />
+                  Confirm Question Mark Tariff
+                </DialogTitle>
+                <DialogDescription className="text-xs leading-relaxed pt-1">
+                  {activeTariffMismatch?.message ||
+                    "Your selected mark tariff does not match the Cambridge command words in this question."}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="flex flex-col sm:flex-row gap-2 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setTariffMismatchOpen(false);
+                    handleMarkClick({ skipTariffCheck: true });
+                  }}
+                  className="text-xs rounded-xl cursor-pointer"
+                >
+                  Keep {maxMark}M Tariff &amp; Grade
+                </Button>
+                {activeTariffMismatch && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => {
+                      const suggested = activeTariffMismatch.suggestedCategory;
+                      manualTariffQuestionRef.current = null;
+                      setEssayCategory(suggested);
+                      setTariffMismatchOpen(false);
+                      handleMarkClick({ skipTariffCheck: true, overrideCategory: suggested });
+                    }}
+                    className="text-xs font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
+                  >
+                    Switch to {detectedTariff?.maxMark ?? 8}M &amp; Grade
+                  </Button>
+                )}
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
 
       <InSituTour
         isOpen={isTourOpen}

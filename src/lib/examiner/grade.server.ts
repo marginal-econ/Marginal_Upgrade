@@ -65,6 +65,7 @@ import {
 import { EXAMINER_PROMPT } from "./examiner-prompt";
 import { extractFirstJsonObject } from "./json";
 import { refineExaminerReport } from "./refine.server";
+import { stripEmptyAndBrokenDiagramTags } from "@/lib/diagram-detection";
 import { cleanStars } from "@/lib/utils";
 import {
   bandFor,
@@ -224,7 +225,8 @@ export async function gradeEssay(
   options: GradeOptions,
 ): Promise<GradeOutcome> {
   const startedAt = Date.now();
-  const { question, essayText, maxMark, split } = options;
+  const { question, maxMark, split } = options;
+  const essayText = stripEmptyAndBrokenDiagramTags(options.essayText);
   const { ao1_marks, ao2_marks, ao3_marks } = split;
 
   if (ao1_marks + ao2_marks + ao3_marks !== maxMark) {
@@ -389,26 +391,46 @@ export async function gradeEssay(
     baseSystemPrompt = `${baseSystemPrompt}\n\n${neuroSymbolicDirective}`;
   }
 
+  const topicRubrics: string[] = [];
   if (maxMark <= 12) {
     const touchesScarcity = /\bscarcit(y|ies)|basic economic problem|unlimited wants|finite resources\b/i.test(
       `${question} ${essayText}`,
     );
     if (touchesScarcity) {
-      baseSystemPrompt = `${baseSystemPrompt}\n\n` +
+      topicRubrics.push(
         `AUTHORITATIVE CHAPTER 1 (SCARCITY) RUBRIC (PAPER 2 AS LEVEL):\n` +
-        `- Scarcity = finite/limited resources cannot satisfy unlimited human wants ("finite" and "limited" are synonymous Cambridge terms; never call "limited resources" vague or a tautology; do not require opportunity cost inside the definition of scarcity itself).\n` +
-        `- Rich countries experience scarcity via expanding human wants against finite factors of production — NEVER demand A-Level marginal utility or diminishing returns.`;
+          `- Scarcity = finite/limited resources cannot satisfy unlimited human wants ("finite" and "limited" are synonymous Cambridge terms; never call "limited resources" vague or a tautology; do not require opportunity cost inside the definition of scarcity itself).\n` +
+          `- Rich countries experience scarcity via expanding human wants against finite factors of production — NEVER demand A-Level marginal utility or diminishing returns.`,
+      );
     }
 
     const touchesPpc = /\bppc\b|production possibility/i.test(`${question} ${essayText}`);
     if (touchesPpc) {
-      baseSystemPrompt = `${baseSystemPrompt}\n\n` +
+      topicRubrics.push(
         `AUTHORITATIVE CHAPTER 5 (PPC & EFFICIENCY) RUBRIC (PAPER 2 AS LEVEL):\n` +
-        `- Point inside PPC = Productive inefficiency (unemployed/underutilised resources), NOT allocative inefficiency.\n` +
-        `- Point on PPC = Productive efficiency (may still be allocatively inefficient if output mix mismatches consumer preferences).\n` +
-        `- Flag any confusion between productive and allocative inefficiency on a PPC as an analytical error and NEVER praise it.`;
+          `- Point inside PPC = Productive inefficiency (unemployed/underutilised resources), NOT allocative inefficiency.\n` +
+          `- Point on PPC = Productive efficiency (may still be allocatively inefficient if output mix mismatches consumer preferences).\n` +
+          `- Flag any confusion between productive and allocative inefficiency on a PPC as an analytical error and NEVER praise it.`,
+      );
+    }
+
+    const touchesUnemployment = /\b(?:frictional|technological|seasonal|casual|structural)\s+unemployment\b/i.test(
+      `${question} ${essayText}`,
+    );
+    if (touchesUnemployment) {
+      topicRubrics.push(
+        `AUTHORITATIVE CAMBRIDGE 9708 UNEMPLOYMENT RUBRIC:\n` +
+          `- Official Cambridge 9708 syllabus explicitly groups Search, Casual (between contracts, e.g. actors/construction), and Seasonal (e.g. tourism) unemployment — plus voluntary benefit-disincentive unemployment — as sub-types/causes of FRICTIONAL unemployment. NEVER penalise classifying seasonal or casual unemployment under frictional unemployment!\n` +
+          `- ESL & OCR Fairness: Writing "actively finding jobs but cannot seek one" means "cannot find/secure one" (award full 2/2 AO1 when frictional & technological unemployment are defined!); writing "causal unemployment" alongside "actors, construction workers" is a spelling slip for casual unemployment (NEVER call it a non-existent term or category conflation!).\n` +
+          `- Two-Part Depth: On "causes of frictional AND technological unemployment", reward scripts that explain capital-labour substitution + skills mismatch + occupational immobility alongside all frictional sub-types (3–4/4 AO2 -> 6–7/8 total), and cap scripts that give only 2 bare sentences on technological unemployment without capital-labour replacement or occupational immobility at 2/4 AO2 (4–5/8 total).`,
+      );
     }
   }
+  const topicRubricBlock = topicRubrics.join("\n\n");
+  if (topicRubricBlock) {
+    baseSystemPrompt = `${baseSystemPrompt}\n\n${topicRubricBlock}`;
+  }
+  const fullContractBlock = [contractBlock, topicRubricBlock].filter(Boolean).join("\n\n");
 
   const markSchemeImages = options.markSchemeImageDataUrls?.slice(0, 4) ?? [];
   const imageNote = markSchemeImages.length
@@ -439,10 +461,15 @@ export async function gradeEssay(
         `EVALUATION IS MANDATORY. Assess AO3 out of exactly ${ao3_marks} marks.`
       : `[QUESTION SPECIFICATION: ${maxMark} Marks · NON-EVALUATIVE LEGACY ESSAY (AO1: ${ao1_marks}, AO2: ${ao2_marks}, AO3: 0)]`;
 
+  const questionNeedsDiagram = questionRequiresDiagram(question);
+  const scriptHasValidDiagram = essayHasDiagram(essayText);
+
   const missingRequiredDiagramBanner =
-    questionRequiresDiagram(question) && !essayHasDiagram(essayText)
+    questionNeedsDiagram && !scriptHasValidDiagram
       ? `\n[MANDATORY CAMBRIDGE DIAGRAM AUDIT: Question explicitly requests a diagram and none was detected — AO2 capped at Level 2.]`
-      : "";
+      : !questionNeedsDiagram && !scriptHasValidDiagram
+        ? `\n[MANDATORY NO-DIAGRAM LOCK: Neither the question nor the candidate script includes a diagram. NEVER mention missing, unreferenced, or unintegrated diagrams anywhere in examiner_summary, ao_breakdown, weaknesses, missing_elements, or actionable_feedback.]`
+        : "";
 
   const userMessage =
     `${evalRequirementBanner}${missingRequiredDiagramBanner}\n\n` +
@@ -651,6 +678,9 @@ export async function gradeEssay(
     antiFluencyResult = antiFluencyRes;
     comparativeJudgement = compRes;
     rubricAuditResult = rubricRes;
+    if (rubricAuditResult && !scriptHasValidDiagram) {
+      rubricAuditResult.unreferencedDiagram = false;
+    }
 
     const parseLitePanel = (res: Awaited<ReturnType<typeof executeGrader>> | null): Grading | null => {
       if (!res?.text) return null;
@@ -742,7 +772,7 @@ export async function gradeEssay(
           rubric: rubricAuditResult,
           antiFluency: antiFluencyResult,
           comparative: comparativeJudgement,
-          questionContractBlock: contractBlock,
+          questionContractBlock: fullContractBlock,
           markSchemeContext: compactMarkSchemeContext,
           neuroSymbolicSummary: formatNeuroSymbolicDirective(neuroSymbolicDossier),
           family: liteJudgeFamily,
@@ -1073,7 +1103,7 @@ export async function gradeEssay(
       creditLedger: creditLedgerResult,
       antiFluency: antiFluencyResult,
       comparative: comparativeJudgement,
-      questionContractBlock: contractBlock,
+      questionContractBlock: fullContractBlock,
       markSchemeContext: compactMarkSchemeContext,
       neuroSymbolicSummary: formatNeuroSymbolicDirective(neuroSymbolicDossier),
       family: judgeFamily,
@@ -1190,10 +1220,16 @@ export async function gradeEssay(
   }
 
   // --- STAGE 3: MARK-LOCKED DIAGNOSTIC COHERENCE REFINER ---------------------
+  const filteredErrorQuotes = prosecutorErrorQuotes.filter(
+    (q) => !/\bcannot\s+seek\s+one\b|\bcausal\s+(?:and\s+seasonal|unemployment)\b|\bseasonal\s+unemployment\b/i.test(q),
+  );
   const diagnosticLines: string[] = [];
-  if (prosecutorErrorQuotes.length > 0) {
+  if (topicRubricBlock) {
+    diagnosticLines.push(topicRubricBlock);
+  }
+  if (filteredErrorQuotes.length > 0) {
     diagnosticLines.push(
-      `Prosecutor verbatim error quotes: ${prosecutorErrorQuotes
+      `Prosecutor verbatim error quotes: ${filteredErrorQuotes
         .slice(0, 3)
         .map((q) => `"${q}"`)
         .join("; ")}`,
@@ -1224,7 +1260,7 @@ export async function gradeEssay(
   const hasDiagnosticAlert =
     markShiftedFromDraft ||
     neuroSymbolicDossier.violations.length > 0 ||
-    prosecutorErrorQuotes.length > 0 ||
+    filteredErrorQuotes.length > 0 ||
     Boolean(
       antiFluencyResult &&
         !antiFluencyResult.topBandJustified &&
@@ -1337,6 +1373,21 @@ export async function gradeEssay(
   finalGrading.activeKeyType = undefined;
   const totalLatencyMs = Date.now() - startedAt;
   finalGrading.latencyMs = totalLatencyMs;
+  if (!questionNeedsDiagram && !scriptHasValidDiagram) {
+    const isPhantomDiagramComplaint = (item: string) =>
+      /\bdiagrams?\b/i.test(item) &&
+      /\b(not integrated|unintegrated|unreferenced|referenced|missing|no diagram|add a diagram|draw a diagram|include a diagram|lack of diagram|axes|labels)\b/i.test(
+        item,
+      );
+    if (finalGrading.missing_elements) {
+      finalGrading.missing_elements.diagrams = [];
+    }
+    finalGrading.weaknesses = finalGrading.weaknesses.filter((w) => !isPhantomDiagramComplaint(w));
+    finalGrading.actionable_feedback = finalGrading.actionable_feedback.filter(
+      (a) => !isPhantomDiagramComplaint(a),
+    );
+  }
+
   finalGrading = cleanStars(deduplicateAcrossSections(finalGrading, question));
 
   return {

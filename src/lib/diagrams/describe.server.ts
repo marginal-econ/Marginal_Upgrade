@@ -170,15 +170,27 @@ export async function describeDiagramFromDataUrl(dataUrl: string): Promise<strin
       });
       const text = result.text.trim();
       const match = text.match(/\[DIAGRAM:[\s\S]*?\]/);
-      if (match) return match[0];
-      if (text.startsWith("[DIAGRAM:")) return text;
-      if (text.length > 10) {
-        // Model provided a description without brackets - format as a valid diagram tag
-        const sanitized = text.replace(/[\[\]]/g, "").trim();
-        return `[DIAGRAM: Economics Diagram | accuracy: ${sanitized}]`;
+      const candidateTag = match
+        ? match[0]
+        : text.startsWith("[DIAGRAM:")
+          ? text
+          : text.length > 10
+            ? `[DIAGRAM: Economics Diagram | accuracy: ${text.replace(/[\[\]]/g, "").trim()}]`
+            : "";
+      if (candidateTag) {
+        const { isEmptyOrInvalidDiagramTag } = await import("../diagram-detection");
+        if (isEmptyOrInvalidDiagramTag(candidateTag)) {
+          throw new Error(
+            "No economics diagram was detected in that image — if it is a handwritten essay page, use 'Scan Handwriting' instead.",
+          );
+        }
+        return candidateTag;
       }
       lastError = new Error(`${model} did not return a diagram tag.`);
     } catch (error) {
+      if (error instanceof Error && error.message.startsWith("No economics diagram was detected")) {
+        throw error;
+      }
       lastError = error;
     }
   }

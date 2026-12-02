@@ -42,19 +42,156 @@ export type DiagramRefResult = {
   inlineReplacements: { matchText: string; tag: string }[];
 };
 
+const GENERIC_PLACEHOLDER_DIAGRAM_NAMES = new Set([
+  "none",
+  "n/a",
+  "na",
+  "nil",
+  "null",
+  "no",
+  "no diagram",
+  "image",
+  "img",
+  "photo",
+  "picture",
+  "screenshot",
+  "custom",
+  "custom student",
+  "custom diagram",
+  "student",
+  "untitled",
+  "blank",
+]);
+
+/**
+ * Detects empty, non-existent, or placeholder diagram tags such as
+ * `[DIAGRAM: none | ... no diagram is present ...]` or `[DIAGRAM: Image ...]`.
+ */
+export function isEmptyOrInvalidDiagramTag(rawTag: string): boolean {
+  if (!rawTag || !rawTag.trim()) return true;
+  const trimmed = rawTag.trim();
+  if (/^\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*(?:none|n\/a|nil|null|no\s+diagram|blank)\b/i.test(trimmed)) {
+    return true;
+  }
+  if (
+    /no\s+diagram\s+(?:is\s+)?(?:present|found|detected|visible|drawn)|consists\s+entirely\s+of\s+(?:handwritten\s+)?text|accuracy:\s*(?:nothing\s+visible|none\b)/i.test(
+      trimmed,
+    )
+  ) {
+    return true;
+  }
+  const innerMatch = trimmed.match(/^\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*([^\]|]+)/i);
+  if (innerMatch) {
+    const rawName = innerMatch[1]!
+      .replace(/\s*\([^)]*\)\s*/g, " ")
+      .replace(/\s+(?:diagram|figure|graph)$/i, "")
+      .trim()
+      .toLowerCase();
+    if (!rawName || GENERIC_PLACEHOLDER_DIAGRAM_NAMES.has(rawName)) {
+      // Allow `[DIAGRAM: Economics Diagram | axes: ...]` only if real axes/curves were described
+      const hasRealAxesOrCurves = /\baxes:\s*(?!none\b|unlabelled\b)[a-z]/i.test(trimmed) || /\bcurves:\s*(?!none\b)[a-z]/i.test(trimmed);
+      if (!hasRealAxesOrCurves) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Strips `[DIAGRAM: none ...]`, corrupted nested `[DIAGRAM: ... [DIAGRAM: ...] ...]` fragments,
+ * and placeholder `[DIAGRAM: Image / Custom Student ...]` noise from essay text.
+ */
+export function stripEmptyAndBrokenDiagramTags(text: string): string {
+  if (!text) return "";
+  let current = text;
+
+  // Iteratively peel innermost `[DIAGRAM: ...]` tags that are invalid/empty/placeholder,
+  // which automatically unwraps nested corrupted tags from the inside out.
+  for (let pass = 0; pass < 6; pass++) {
+    let changed = false;
+    current = current.replace(
+      /\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:[^[\]]*\]/gi,
+      (match) => {
+        if (isEmptyOrInvalidDiagramTag(match)) {
+          changed = true;
+          return "";
+        }
+        return match;
+      },
+    );
+    if (!changed) break;
+  }
+
+  // Clean up any orphaned outer wrapper fragments left behind after inner tag removal:
+  // e.g. `[DIAGRAM: Image \n | candidate has drawn and referenced Image ...]`
+  current = current.replace(
+    /\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*(?:Image|Custom(?:\s+Student)?|Photo|Picture|none)\b[^[\]]*\]/gi,
+    "",
+  );
+  current = current.replace(
+    /\|\s*candidate\s+has\s+drawn\s+and\s+referenced\s+[^\n\]]*\]/gi,
+    "",
+  );
+
+  return current.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/**
+ * Counts pure candidate prose words, completely excluding `[DIAGRAM: ...]` and standalone `(Diagram: ...)` tags.
+ */
+export function countPureEssayWords(text: string): number {
+  if (!text) return 0;
+  let cleaned = stripEmptyAndBrokenDiagramTags(text);
+  for (let i = 0; i < 4; i++) {
+    cleaned = cleaned.replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:[^[\]]*\]/gi, " ");
+  }
+  cleaned = cleaned.replace(/\(\s*(?:Diagram|Figure|Fig\.?|Graph)\s*:[^)]*\)/gi, " ");
+  const trimmed = cleaned.trim();
+  if (!trimmed) return 0;
+  return trimmed.split(/\s+/).filter(Boolean).length;
+}
+
+/**
+ * Deduplicates valid diagram tags by normalized diagram name and enforces the Cambridge tariff cap
+ * (max 1 diagram on 8m/12m essays; max 2 diagrams on 20m essays).
+ */
+export function capAndDeduplicateDiagramTags(tags: string[], maxDiagrams = 1): string[] {
+  const out: string[] = [];
+  const seenKeys = new Set<string>();
+  for (const raw of tags) {
+    if (!raw || isEmptyOrInvalidDiagramTag(raw)) continue;
+    const trimmed = raw.trim();
+    const head = trimmed
+      .replace(/^\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*/i, "")
+      .split("|")[0]!
+      .replace(/\s*\([^)]*\)\s*/g, " ")
+      .replace(/\s+(?:diagram|figure|graph)$/i, "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-");
+    const key = head || trimmed.slice(0, 48).toLowerCase();
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    out.push(trimmed);
+    if (out.length >= maxDiagrams) break;
+  }
+  return out;
+}
+
 export function extractDiagramReferences(text: string): DiagramRefResult {
   if (!text) return { matches: [], detectedTags: [], inlineReplacements: [] };
 
+  const sanitizedInput = stripEmptyAndBrokenDiagramTags(text);
   const matches: DiagramRefMatch[] = [];
   const detectedTags: string[] = [];
   const inlineReplacements: { matchText: string; tag: string }[] = [];
   const seenIds = new Set<string>();
 
   // 1. Explicit square bracket tags: e.g. [DIAGRAM: ...], [Figure: ...], [Graph: ...]
-  const squareRegex = /\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*([^\]]+)\]/gi;
+  const squareRegex = /\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*([^\][\]]+)\]/gi;
   let sm: RegExpExecArray | null;
-  while ((sm = squareRegex.exec(text)) !== null) {
+  while ((sm = squareRegex.exec(sanitizedInput)) !== null) {
     const fullTag = sm[0];
+    if (isEmptyOrInvalidDiagramTag(fullTag)) continue;
     const rawInner = sm[1].trim();
 
     // Extract diagram name: before pipe '|', or before 'showing', or before 'representing', or before '('
@@ -69,6 +206,7 @@ export function extractDiagramReferences(text: string): DiagramRefResult {
     cleanName = cleanName.replace(/\s+(?:diagram|figure|graph)$/i, "").trim();
 
     const lowerClean = cleanName.toLowerCase();
+    if (GENERIC_PLACEHOLDER_DIAGRAM_NAMES.has(lowerClean)) continue;
     const idKey = `diag-${lowerClean.replace(/[^a-z0-9]+/g, "-")}`;
 
     if (!seenIds.has(idKey) && cleanName.length >= 2) {
@@ -113,10 +251,17 @@ export function extractDiagramReferences(text: string): DiagramRefResult {
     }
   }
 
+  // Mask out all existing `[...]` tags before scanning `(...)` so `(Custom Student Diagram)`
+  // inside `[DIAGRAM: ...]` can NEVER recursively trigger a nested replacement!
+  const textWithoutSquareTags = sanitizedInput.replace(
+    /\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:[^[\]]*\]/gi,
+    (m) => " ".repeat(m.length),
+  );
+
   // 2. Parenthesis tags: e.g. (Diagram: ...), (Maximum price), (The J-Curve Effect)
   const parenRegex = /\(([^)]+)\)/g;
   let pm: RegExpExecArray | null;
-  while ((pm = parenRegex.exec(text)) !== null) {
+  while ((pm = parenRegex.exec(textWithoutSquareTags)) !== null) {
     const rawContent = pm[1].trim();
 
     // Check if bracket explicitly indicates a diagram/figure
@@ -198,7 +343,10 @@ export function extractDiagramReferences(text: string): DiagramRefResult {
         .replace(/\s+(?:diagram|graph|figure)$/i, "")
         .trim();
 
-      if (formattedTitle.length >= 3) {
+      if (
+        formattedTitle.length >= 3 &&
+        !GENERIC_PLACEHOLDER_DIAGRAM_NAMES.has(formattedTitle.toLowerCase())
+      ) {
         const customId = `custom-${formattedTitle.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
         if (!seenIds.has(customId)) {
           seenIds.add(customId);

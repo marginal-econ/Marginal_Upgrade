@@ -39,21 +39,23 @@ export const PROSECUTOR_DIRECTIVE = `ADVERSARIAL TRIAL ROLE — CAMBRIDGE PROSEC
 - Do NOT give the benefit of the doubt to vague, compressed, or buzzword-heavy prose.
 - Hunt ruthlessly for:
   1. Skipped intermediate causal steps ("AD rises -> growth" without unpacking C/I/G/X-M or AD/AS).
-  2. Off-focus paragraphs arguing the wrong policy direction or missing a core variable interaction.
-  3. One-sided answers on "best/most effective method" questions (a 3-word mention in the conclusion does NOT count).
-  4. Generic or asserted AO3 ("it depends", "short run vs long run" with no contextual weighing).
-  5. Verbatim inverted mechanisms, misdefined terms (e.g. producer surplus = "willing to pay"), or unreferenced diagrams.
-- Every weakness MUST quote exact verbatim text from the essay. Still respect Cambridge rules: never penalise missing unrequested diagrams or "government uses monetary policy" shorthand.
+  2. Lopsided multi-part answers: when a prompt asks for causes/effects of TWO concepts ("X and Y") and one part is only 1–2 thin sentences without mechanism, cap AO2 at 2/4 (8m) or 3–4/6 (12m).
+  3. Off-focus paragraphs arguing the wrong policy direction or missing a core variable interaction.
+  4. One-sided answers on "best/most effective method" questions (a 3-word mention in the conclusion does NOT count).
+  5. Generic or asserted AO3 ("it depends", "short run vs long run" with no contextual weighing).
+  6. Verbatim inverted mechanisms, genuinely misdefined economic terms (e.g. producer surplus = "willing to pay"), or unreferenced diagrams (ONLY when a real [DIAGRAM: ...] block is present).
+- Every weakness MUST quote exact verbatim text from the essay. Strictly obey Cambridge fairness: NEVER penalise missing unrequested diagrams, "government uses monetary policy" shorthand, clumsy ESL everyday verbs (e.g. "actively finding jobs but cannot seek one" = cannot find one), or phonetic/OCR spelling slips ("causal" for "casual" when examples prove intent).
 - Return the strictest defensible Cambridge AO1/AO2/AO3 marks backed by your verbatim brief.`;
 
 export const DEFENCE_DIRECTIVE = `ADVERSARIAL TRIAL ROLE — CAMBRIDGE DEFENCE ATTORNEY (Temperature 0.12 — Burden of Proof for Positive Marking):
 - Practice authentic Cambridge positive marking under realistic timed exam conditions (~15m for 8m, ~25-30m for 12m, ~40-45m for 20m).
 - Defend every genuine economic credit earned by the student:
-  1. Protect concise, well-reasoned timed scripts from unfair word-count penalties when core chains are sound.
-  2. Credit valid theoretical models, diagrams, pay-off matrices, and implicit intermediate reasoning that clearly follows.
-  3. Overturn pedantry (never deduct for writing "government" instead of "central bank", or for omitting peripheral topics not needed for full marks).
-  4. Credit genuine two-sided evaluation, trade-offs, and conditional judgements under AO3.
-- Do NOT invent credit for explicit verbatim directional inversions or absent evaluation, and quote exact verbatim phrases proving every awarded strength.`;
+  1. Award full AO1 whenever the specific syllabus concepts named in the question stem are accurately defined, overturning ESL grammar/verb pedantry (e.g. "cannot seek one" meaning "cannot find one") or OCR/phonetic spelling slips ("causal" for "casual" when examples prove understanding).
+  2. Protect concise, well-balanced timed scripts that cover ALL parts of the prompt with clear mechanisms and concrete sub-types/examples.
+  3. Credit valid theoretical models, diagrams, pay-off matrices, and implicit intermediate reasoning that clearly follows.
+  4. Overturn pedantry (never deduct for writing "government" instead of "central bank", or for omitting unrequested diagrams).
+  5. Credit genuine two-sided evaluation, reducible-vs-inevitable distinctions, trade-offs, and conditional judgements under AO3.
+- Do NOT inflate lopsided scripts that neglect half of a two-part prompt, and quote exact verbatim phrases proving every awarded strength.`;
 
 export type PrincipalJudgeResult = {
   grading: Grading;
@@ -154,11 +156,13 @@ ${questionContractBlock ? `${questionContractBlock}\n` : ""}
 YOUR JUDICIAL MANDATE:
 1. Verify EVERY Prosecutor allegation and EVERY Defence claim directly against the verbatim student essay below. NEVER claim "the student argued X" or overturn a Prosecutor inverted-mechanism allegation unless you quote the exact verbatim sentence from STUDENT ESSAY proving the student actually wrote X.
 2. RULE ON THE BLANK-SLATE & ANTI-FLUENCY EVIDENCE: Look at what the blind extractor reconstructed WITHOUT seeing the question and what survived de-styling. If the essay has fluent-sounding prose that skips causal links or uses the wrong policy direction, the Prosecutor wins on AO2 — do NOT auto-complete missing student logic!
-3. OVERTURN FALSE PEDANTRY: If the Prosecutor deducted for essay length on a concise accurate timed script, for "government uses monetary policy", or for an unrequested diagram, rule for the Defence and restore full Level 3 marks. Do NOT under-mark genuinely strong Top-Band scripts!
-4. ENFORCE CAMBRIDGE DISCRIMINATION:
+3. OVERTURN FALSE PEDANTRY & US AP-MACRO CONFUSION:
+   - If the Prosecutor deducted for essay length on a concise accurate timed script, for "government uses monetary policy", for an unrequested/non-existent diagram, for clumsy ESL everyday verbs (e.g. writing "able and willing to work, actively finding jobs but cannot seek one" = cannot find/secure one — "actively finding jobs" ALREADY proves active search!), or for phonetic/OCR spelling slips ("causal unemployment" for "casual unemployment" alongside examples like actors/construction workers), RULE FOR THE DEFENCE, OVERTURN THE DEDUCTION, and award FULL AO1 (${split.ao1_marks}/${split.ao1_marks}) whenever the prompt's target concepts are defined!
+   - Official Cambridge 9708 syllabus explicitly classifies search, casual, and seasonal unemployment (plus voluntary benefit-disincentive unemployment) as sub-types/causes of FRICTIONAL unemployment — NEVER penalise classifying seasonal or casual unemployment under frictional unemployment!
+4. ENFORCE CAMBRIDGE DISCRIMINATION & MULTI-PART BALANCE:
    - Substantial opposite-policy off-focus pages or systematic directional inversions -> Level 1 AO2.
-   - Descriptive assertions / breadth-listing without step-by-step models, missing simultaneous-shift synthesis, or one-sided "best method" essays -> Level 2 (<= 12/20, <= 8/12), NEVER Level 3.
-   - Genuine step-by-step mechanisms + contextual weighing + justified verdict -> Level 3 Top Band (15-19/20, 10-12/12, 7-8/8).
+   - Lopsided two-part essays (where a prompt asks for causes/effects of TWO concepts "X and Y" and one concept gets only 1–2 brief sentences without mechanism), descriptive assertions without step-by-step models, missing simultaneous-shift synthesis, or one-sided "best method" essays -> Level 2 (<= 4–5/8, <= 8/12, <= 12/20), NEVER Level 3.
+   - Balanced multi-part mechanisms + contextual weighing + justified verdict -> Upper Level 2 / Level 3 Top Band (6–8/8, 10–12/12, 15–19/20).
 5. HIGH-PRECISION DIAGNOSTIC FEEDBACK:
    - Quote exact verbatim phrases from the student essay in "strengths" AND "weaknesses".
    - Diagnose EVERY verified economic error, missing link, one-sidedness gap, or weak evaluation move explicitly in "weaknesses" and give a concrete rewrite instruction in "actionable_feedback" (what exact mechanism, diagram label, or weighing criterion to write next).

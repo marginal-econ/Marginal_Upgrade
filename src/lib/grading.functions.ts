@@ -86,28 +86,52 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
 
     const split = defaultSplitForMaxMark(data.maxMark, data.essayType, data.question);
 
-    // A referenced diagram is integrated directly into the script and appended
-    // so the examiner prompt's diagram-handling rules evaluate full curves and axes.
-    const { extractDiagramReferences } = await import("./diagram-detection");
-    const inText = extractDiagramReferences(data.essayText);
+    // Sanitize, deduplicate, and cap diagram tags (max 1 on 8m/12m; max 2 on 20m)
+    // so corrupted/nested `[DIAGRAM: ...]` or `[DIAGRAM: none ...]` tags NEVER pollute prose or word count.
+    const {
+      capAndDeduplicateDiagramTags,
+      extractDiagramReferences,
+      stripEmptyAndBrokenDiagramTags,
+    } = await import("./diagram-detection");
+    const maxAllowedDiagrams = data.maxMark >= 20 ? 2 : 1;
 
-    let preparedEssayText = data.essayText;
+    let preparedEssayText = stripEmptyAndBrokenDiagramTags(data.essayText);
+    const inText = extractDiagramReferences(preparedEssayText);
+
+    // Replace inline `(Diagram: ...)` shorthand with clean structured tags (up to maxAllowedDiagrams)
+    let inlineUsed = 0;
     for (const rep of inText.inlineReplacements) {
-      if (!preparedEssayText.includes(rep.tag)) {
+      if (inlineUsed >= maxAllowedDiagrams) {
+        // Strip excess redundant diagram tags beyond the tariff cap
+        if (rep.matchText !== rep.tag) {
+          preparedEssayText = preparedEssayText.replace(rep.matchText, "");
+        }
+        continue;
+      }
+      inlineUsed += 1;
+      if (rep.matchText !== rep.tag && !preparedEssayText.includes(rep.tag)) {
         preparedEssayText = preparedEssayText.replace(rep.matchText, `\n\n${rep.tag}\n\n`);
       }
     }
 
-    const allDiagramTags = [
-      ...(data.diagramReference ? [data.diagramReference] : []),
-      ...inText.detectedTags,
-    ];
-    const uniqueDiagramTags = Array.from(new Set(allDiagramTags));
-    const combinedDiagramRef = uniqueDiagramTags.length > 0 ? uniqueDiagramTags.join("\n\n") : undefined;
+    const extraAttachedRaw = data.diagramReference
+      ? stripEmptyAndBrokenDiagramTags(data.diagramReference)
+          .split(/\n\s*\n/)
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
 
-    const gradedText = combinedDiagramRef
-      ? (preparedEssayText.includes(combinedDiagramRef) ? preparedEssayText : `${preparedEssayText}\n\n${combinedDiagramRef}`)
-      : preparedEssayText;
+    const allValidTags = capAndDeduplicateDiagramTags(
+      [...inText.detectedTags, ...extraAttachedRaw],
+      maxAllowedDiagrams,
+    );
+
+    // Only append tags that are NOT already present inline in preparedEssayText (zero duplication!)
+    const missingFromBody = allValidTags.filter((tag) => !preparedEssayText.includes(tag));
+    const gradedText =
+      missingFromBody.length > 0
+        ? `${preparedEssayText.trim()}\n\n${missingFromBody.join("\n\n")}`
+        : preparedEssayText.trim();
 
     // Production release currently routes all essay gradings to V10-Lite
     // (V10-Frontier / Max models are saved locally on feat/v10-full-upgrade-saved, held back for later release).
@@ -333,12 +357,32 @@ export const checkQuestionGrounding = createServerFn({ method: "POST" })
     if (data.question.length < 15) return { checked: false, grounded: false, sourceCount: 0 };
     const { retrieve } = await import("./retrieval.server");
     try {
-      // 1. Direct question against coursebooks, syllabus, notes, and past papers
-      let sources = await retrieve(context.supabase, {
-        query: data.question,
-        matchCount: 6,
-        minSimilarity: 0.35,
-      });
+      const { supabaseAdmin } = await import("@/integrations/backend/client.server");
+      const cleanedPrefix = data.question
+        .replace(/^[\s\da-z().-]+/i, "")
+        .replace(/[\[(]\s*\d+\s*(?:marks?|m)?\s*[\])]\s*$/i, "")
+        .trim()
+        .slice(0, 75);
+
+      const bankPromise =
+        cleanedPrefix.length >= 20
+          ? (supabaseAdmin as any)
+              .from("bank_essay_questions")
+              .select("max_mark, question_text")
+              .eq("status", "approved")
+              .ilike("question_text", `%${cleanedPrefix}%`)
+              .limit(3)
+          : Promise.resolve({ data: null });
+
+      // 1. Direct question against coursebooks, syllabus, notes, and past papers + bank tariff check
+      let [sources, bankRes] = await Promise.all([
+        retrieve(context.supabase, {
+          query: data.question,
+          matchCount: 6,
+          minSimilarity: 0.35,
+        }),
+        bankPromise.catch(() => ({ data: null })),
+      ]);
 
       // 2. Second search fallback: broader similarity threshold ensuring all Cambridge questions ground
       if (!sources || sources.length === 0) {
@@ -349,6 +393,13 @@ export const checkQuestionGrounding = createServerFn({ method: "POST" })
         });
       }
 
+      let matchedMaxMark: number | null = null;
+      const bankRows = Array.isArray(bankRes?.data) ? bankRes.data : [];
+      if (bankRows.length > 0) {
+        const m = Number(bankRows[0]?.max_mark);
+        if (m === 8 || m === 12 || m === 20) matchedMaxMark = m;
+      }
+
       const top = sources?.[0];
       return {
         checked: true,
@@ -357,6 +408,7 @@ export const checkQuestionGrounding = createServerFn({ method: "POST" })
         topMatchTitle: top?.documentTitle ?? null,
         topMatchDocType: top?.docType ?? null,
         topSimilarity: top?.similarity ?? null,
+        matchedMaxMark,
       };
     } catch (err) {
       console.warn("[checkQuestionGrounding] Retrieval warning:", err);

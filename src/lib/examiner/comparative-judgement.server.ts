@@ -249,9 +249,9 @@ export async function runComparativeJudgement(options: {
 Your job is NOT to mark in isolation — your job is to compare the CANDIDATE SCRIPT directly head-to-head against ${stratified.length} REAL OFFICIAL CAMBRIDGE ECR REFERENCE SCRIPTS of the exact same ${maxMark}-mark tariff (AO1: ${split.ao1_marks}, AO2: ${split.ao2_marks}, AO3: ${split.ao3_marks}).
 
 COMPARATIVE JUDGEMENT RULES:
-1. Ignore essay length alone — judge strictly by:
-   - Accuracy of economic theory & transmission chains (no inverted shifts or off-focus pages)
-   - Depth of AO2 step-by-step analysis & diagram/context integration
+1. Ignore essay length and ESL/OCR surface polish — judge strictly by:
+   - Accuracy of economic theory & transmission chains (never penalise ESL phrasing like "actively finding jobs but cannot seek one" or OCR typos like "causal" for "casual unemployment"; in Cambridge 9708, search, casual, and seasonal unemployment ARE official sub-types of frictional unemployment)
+   - Balanced AO2 step-by-step analysis across ALL parts of a multi-part prompt (a script developing both parts X and Y beats a script that covers Y in only 1–2 bare sentences!)
    - Genuine AO3 evaluative weighing & justified conclusion (if AO3 > 0)
 2. Compare the CANDIDATE SCRIPT against EACH Reference Script independently:
    - "much_worse": clearly belongs a full level band below this reference

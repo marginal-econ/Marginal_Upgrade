@@ -474,8 +474,16 @@ export function getCambridgeGradeStandard(
     };
   }
 
-  // Grade A* Standard: >= 68% or top band (>= 10/12, >= 7/8, >= 16/20)
-  if (percent >= 68 || (maxMark <= 12 && totalMark >= 10)) {
+  // Grade A* Standard: strictly aligned with Top Band (>= 7/8, >= 10/12, >= 16/20, or >= 80%)
+  const isTopBandAStar =
+    maxMark === 8
+      ? totalMark >= 7
+      : maxMark === 12
+        ? totalMark >= 10
+        : maxMark === 20
+          ? totalMark >= 16
+          : ratio >= 0.8;
+  if (isTopBandAStar) {
     return {
       grade: "Grade A* Standard",
       letter: "A*",
@@ -489,8 +497,16 @@ export function getCambridgeGradeStandard(
     };
   }
 
-  // Grade A Standard: >= 60% (or 8-9 on 12-mark essay, 5-6 on 8-mark essay, 12-15 on 20-mark)
-  if (percent >= 60 || (maxMark === 12 && totalMark >= 8)) {
+  // Grade A Standard: 6/8 on 8m, 8-9/12 on 12m, 13-15/20 on 20m, or >= 65%
+  const isGradeA =
+    maxMark === 8
+      ? totalMark >= 6
+      : maxMark === 12
+        ? totalMark >= 8
+        : maxMark === 20
+          ? totalMark >= 13
+          : percent >= 65;
+  if (isGradeA) {
     return {
       grade: "Grade A Standard",
       letter: "A",

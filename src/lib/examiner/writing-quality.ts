@@ -49,8 +49,15 @@ export type EssayQualityAnalysis = {
  * actual prose submitted by the candidate.
  */
 export function cleanProseForWordCount(text: string): string {
-  return text
-    .replace(/\[DIAGRAM:[^\]]*\]/gi, " ")
+  let cleaned = text || "";
+  for (let i = 0; i < 6; i++) {
+    const next = cleaned.replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:[^[\]]*\]/gi, " ");
+    if (next === cleaned) break;
+    cleaned = next;
+  }
+  return cleaned
+    .replace(/\|\s*candidate\s+has\s+drawn\s+and\s+referenced\s+[^\n\]]*\]/gi, " ")
+    .replace(/\(\s*(?:Diagram|Figure|Fig\.?|Graph)\s*:[^)]*\)/gi, " ")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -657,11 +664,14 @@ export function questionRequiresDiagram(question?: string | null): boolean {
  */
 export function essayHasDiagram(essayText?: string | null): boolean {
   if (!essayText) return false;
+  const cleaned = essayText
+    .replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:\s*(?:none|n\/a|nil|no\s+diagram|image|custom\s+student)\b[^[\]]*\]/gi, " ")
+    .replace(/\[\s*(?:DIAGRAM|FIGURE|FIG|GRAPH)\s*:[^[\]]*(?:no\s+diagram\s+(?:is\s+)?present|consists\s+entirely\s+of\s+(?:handwritten\s+)?text|nothing\s+visible)[^[\]]*\]/gi, " ");
   return (
-    /\[DIAGRAM:/i.test(essayText) ||
-    /\|---+\|/.test(essayText) ||
+    /\[DIAGRAM:/i.test(cleaned) ||
+    /\|---+\|/.test(cleaned) ||
     /\b(?:as\s+shown\s+in\s+the\s+(?:diagram|graph|matrix|table)|diagram\s+(?:above|below)|attached\s+diagram|vertical\s+axis|horizontal\s+axis|x-axis|y-axis|pay[- ]?off\s+matrix\s+below|table\s+below)\b/i.test(
-      essayText,
+      cleaned,
     )
   );
 }
