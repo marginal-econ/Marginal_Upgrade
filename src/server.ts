@@ -17,7 +17,7 @@ const SECURITY_HEADERS: Record<string, string> = {
     "base-uri 'self'",
     "form-action 'self'",
     "frame-ancestors 'none'",
-    "frame-src 'self' https://challenges.cloudflare.com",
+    "frame-src 'self' https://challenges.cloudflare.com https://*.supabase.co https://*.supabase.com blob:",
     "object-src 'none'",
     "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://checkout.razorpay.com https://challenges.cloudflare.com",
     "worker-src 'self' blob:",

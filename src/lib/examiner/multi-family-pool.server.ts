@@ -312,6 +312,10 @@ function parseEnvKeyList(name: string, prefix: string): string[] {
 async function resolveNvidiaKeys(): Promise<string[]> {
   const now = Date.now();
   const envKeys = parseEnvKeyList("NVIDIA_API_KEYS", "nvapi-");
+  if (envKeys.length >= 2) {
+    cachedNvidiaKeys = { keys: envKeys, ts: now };
+    return envKeys;
+  }
   if (cachedNvidiaKeys && now - cachedNvidiaKeys.ts < POOL_TTL_MS && cachedNvidiaKeys.keys.length > 0) {
     return Array.from(new Set([...envKeys, ...cachedNvidiaKeys.keys]));
   }
@@ -349,6 +353,10 @@ async function resolveNvidiaKeys(): Promise<string[]> {
 async function resolveFreeGroqKeys(): Promise<string[]> {
   const now = Date.now();
   const envKeys = parseEnvKeyList("GROQ_API_KEYS", "gsk_");
+  if (envKeys.length >= 2) {
+    cachedGroqKeys = { keys: envKeys, ts: now };
+    return envKeys;
+  }
   if (cachedGroqKeys && now - cachedGroqKeys.ts < POOL_TTL_MS && cachedGroqKeys.keys.length > 0) {
     return Array.from(new Set([...envKeys, ...cachedGroqKeys.keys]));
   }
