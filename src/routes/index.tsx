@@ -250,16 +250,6 @@ const OBJECTIVES = [
 // Specialized features engineered for Cambridge 9708 Economics.
 const TOOLS = [
   {
-    icon: Sparkles,
-    img: "/marginal-m-icon-clean.png",
-    tile: "bg-purple-600",
-    badge: "Cambridge IGCSE",
-    title: "Marginalite (IGCSE 0455)",
-    body: "The complete Cambridge IGCSE Economics (0455) platform with instant dual-pass AI essay grading, Paper 2 Section A Data Response, and timed Paper 1 MCQ practice.",
-    href: "https://lite.marginal-econ.com/",
-    external: true,
-  },
-  {
     icon: Gamepad2,
     tile: "bg-amber-600",
     badge: "Multiplayer Arena",
@@ -494,42 +484,22 @@ function Index() {
       <CommunityPartnerBanner />
 
       {/* ── Header ───────────────────────────────────────────────────────── */}
-      <header className="sticky top-0 z-40 border-b border-border bg-background/80 backdrop-blur-xl">
-        <div className="relative mx-auto flex max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-2.5 lg:gap-4 px-4 sm:px-6 lg:px-8 xl:px-10 py-2 sm:py-2.5">
+      <header className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl">
+        <div className="relative mx-auto flex max-w-7xl 2xl:max-w-[1440px] items-center justify-between gap-4 lg:gap-6 px-4 sm:px-6 lg:px-8 xl:px-10 py-2.5 sm:py-3">
           <Link to="/" className="shrink-0">
             <Wordmark />
           </Link>
 
           <SiteNavLinks />
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <SiteNavMobile />
             <ThemeToggle />
-
-            {/* ONE button at the corner linking to Marginalite (Cambridge IGCSE) */}
-            <a
-              href="https://lite.marginal-econ.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="group inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 px-2 sm:px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-purple-500/20 hover:border-purple-500/60 transition-all shadow-xs hover:scale-[1.02] active:scale-[0.98] whitespace-nowrap"
-              title="Marginalite | Cambridge IGCSE Economics (0455) Platform"
-            >
-              <img
-                src="/marginal-m-icon-clean.png"
-                alt="Marginalite logo"
-                className="size-4 shrink-0 object-contain transition-transform group-hover:scale-110"
-              />
-              <span>Marginalite</span>
-              <span className="rounded bg-purple-500/20 border border-purple-500/40 px-1 py-0.2 text-[9.5px] font-mono font-black text-purple-700 dark:text-purple-300">
-                IGCSE
-              </span>
-              <ExternalLink className="size-2.5 opacity-60 group-hover:opacity-100 transition-opacity" />
-            </a>
 
             <Link
               to="/teacher-auth"
               search={{ tab: "signup" }}
-              className="hidden min-[500px]:inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-2.5 sm:px-3 py-1.5 text-xs font-bold text-purple-800 dark:text-purple-200 hover:bg-purple-500/25 hover:border-purple-500/60 transition-all shadow-2xs whitespace-nowrap"
+              className="hidden min-[520px]:inline-flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/15 px-3 py-1.5 text-xs font-bold text-purple-800 dark:text-purple-200 hover:bg-purple-500/25 hover:border-purple-500/60 transition-all shadow-2xs whitespace-nowrap"
               title="Official Cambridge 9708 Teacher & Department Registration"
             >
               <School className="size-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
@@ -538,14 +508,14 @@ function Index() {
             </Link>
             <Link
               to="/auth"
-              className="hidden rounded-lg px-2.5 sm:px-3 py-1.5 text-xs xl:text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:inline-flex whitespace-nowrap"
+              className="hidden rounded-lg px-3 py-1.5 text-xs xl:text-sm font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground md:inline-flex whitespace-nowrap"
             >
               Sign in
             </Link>
             <Magnetic strength={8}>
               <Link
                 to="/auth"
-                className="pop-sm pop-press shine inline-flex min-h-8 sm:min-h-9 items-center justify-center gap-1.5 whitespace-nowrap bg-primary px-3 sm:px-3.5 py-1.5 text-xs font-semibold text-primary-foreground sm:text-sm rounded-lg shrink-0"
+                className="pop-sm pop-press shine inline-flex min-h-8 sm:min-h-9 items-center justify-center gap-1.5 whitespace-nowrap bg-primary px-3.5 sm:px-4 py-1.5 text-xs font-semibold text-primary-foreground sm:text-sm rounded-lg shrink-0"
               >
                 <span className="hidden min-[380px]:inline">Get Started Free</span>
                 <span className="min-[380px]:hidden">Get Started</span>
@@ -596,16 +566,6 @@ function Index() {
                   <Users className="size-3 text-emerald-500" />
                   100+ Active Users
                 </span>
-                <a
-                  href="https://lite.marginal-econ.com/"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="rounded-full bg-purple-500/15 border border-purple-500/40 px-2.5 py-0.5 text-[10.5px] font-mono font-bold text-purple-700 dark:text-purple-300 flex items-center gap-1.5 shadow-2xs hover:bg-purple-500/25 hover:border-purple-500/60 transition-all cursor-pointer"
-                  title="Visit Marginalite - Cambridge IGCSE Economics (0455)"
-                >
-                  <img src="/marginal-m-icon-clean.png" alt="Marginalite" className="size-3 shrink-0 object-contain" />
-                  <span>Marginalite (IGCSE 0455) ↗</span>
-                </a>
               </div>
             </Reveal>
 
@@ -850,10 +810,10 @@ function Index() {
 
                   <div className="mt-5 pt-3 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground">
                     <span className="font-mono text-[10px] uppercase font-semibold tracking-wider text-muted-foreground/80">
-                      {isExternal ? "Cambridge 0455 Engine" : "Cambridge 9708 Engine"}
+                      Cambridge 9708 Engine
                     </span>
                     <span className="inline-flex items-center gap-1 text-primary text-[11px] font-bold group-hover:translate-x-1 transition-transform">
-                      <span>{isExternal ? "Open Marginalite" : "View tool"}</span>
+                      <span>{isExternal ? "Open tool" : "View tool"}</span>
                       <span aria-hidden="true">{isExternal ? "↗" : "→"}</span>
                     </span>
                   </div>
@@ -1503,21 +1463,6 @@ function TrialHome({
           <div className="flex items-center gap-2 sm:gap-3">
             <ThemeToggle className="size-8" />
 
-            <a
-              href="https://lite.marginal-econ.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-xs border border-purple-500/40 bg-purple-500/10 px-2 sm:px-2.5 py-1 text-xs font-semibold text-foreground hover:bg-purple-500/20 shadow-2xs whitespace-nowrap"
-              title="Marginalite - Cambridge IGCSE Economics (0455)"
-            >
-              <img src="/marginal-m-icon-clean.png" alt="Marginalite logo" className="size-3.5 object-contain" />
-              <span>Marginalite</span>
-              <span className="rounded bg-purple-500/20 px-1 py-0.2 text-[9px] font-mono font-bold text-purple-700 dark:text-purple-300">
-                IGCSE
-              </span>
-              <ExternalLink className="size-2.5 opacity-60" />
-            </a>
-
             <Link
               to="/teacher-auth"
               className="hidden lg:inline-flex items-center gap-1 rounded-xs border border-purple-500/30 bg-purple-500/10 px-2.5 py-1 text-xs font-semibold text-purple-700 dark:text-purple-300 hover:bg-purple-500/20"
@@ -2045,7 +1990,7 @@ function TrialHome({
                         <span className="font-mono text-[10px] uppercase font-bold text-foreground block">
                           Examiner Model Benchmark:
                         </span>
-                        <p>• Calibrated on 30 real Cambridge ECR candidate scripts</p>
+                        <p>• Calibrated on 27 real Cambridge ECR candidate scripts</p>
                         <p>• 90.6% alignment with Cambridge senior examiners</p>
                         <p>• Full AO1 (2m), AO2 (6m), AO3 (4m) clause-by-clause audit</p>
                       </div>

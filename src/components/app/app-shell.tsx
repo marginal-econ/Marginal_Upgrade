@@ -1811,22 +1811,22 @@ export function AppShell({
 
         {/* ── Desktop Horizontal Topbar Navigation (navLayout === 'topbar') ── */}
         {navLayout === "topbar" && (
-          <header className="hidden lg:flex items-center justify-between gap-4 xl:gap-6 h-14 border-b border-border/60 bg-background/80 backdrop-blur-xl px-5 xl:px-7 sticky top-0 z-40 w-full shrink-0 select-none shadow-[0_1px_3px_0_rgba(0,0,0,0.03)] dark:shadow-[0_1px_3px_0_rgba(0,0,0,0.2)]">
+          <header className="hidden lg:flex items-center justify-between gap-3 xl:gap-5 h-14 border-b border-border/60 bg-background/85 backdrop-blur-xl px-4 xl:px-6 sticky top-0 z-40 w-full shrink-0 select-none shadow-[0_1px_3px_0_rgba(0,0,0,0.03)] dark:shadow-[0_1px_3px_0_rgba(0,0,0,0.2)]">
             {/* Left: Brand + Navigation Dropdowns */}
-            <div className="flex items-center gap-3 xl:gap-4 min-w-0">
-              <Link to="/dashboard" className="flex items-center gap-2.5 shrink-0 group pr-1" title="Marginal Economics Dashboard">
+            <div className="flex items-center gap-2.5 xl:gap-3.5 min-w-0 flex-1 overflow-hidden">
+              <Link to="/dashboard" className="flex items-center gap-2 shrink-0 group pr-1" title="Marginal Economics Dashboard">
                 <div className="relative group/logo shrink-0">
                   <div className="absolute -inset-1 rounded-xl bg-gradient-to-r from-primary/30 to-purple-600/30 blur-xs opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
-                  <div className="relative size-9 shrink-0 rounded-xl bg-gradient-to-br from-primary/15 via-primary/8 to-transparent border border-primary/25 flex items-center justify-center overflow-hidden transition-all duration-200 group-hover:border-primary/50 group-hover:shadow-[0_0_16px_rgba(168,85,247,0.35)] shadow-xs">
+                  <div className="relative size-8.5 xl:size-9 shrink-0 rounded-xl bg-gradient-to-br from-primary/15 via-primary/8 to-transparent border border-primary/25 flex items-center justify-center overflow-hidden transition-all duration-200 group-hover:border-primary/50 group-hover:shadow-[0_0_16px_rgba(168,85,247,0.35)] shadow-xs">
                     <img
                       src="/marginal-m-icon-clean.png"
                       alt="Marginal"
                       aria-hidden="true"
-                      className="size-6.5 object-contain transition-transform duration-300 group-hover:scale-110 drop-shadow-xs"
+                      className="size-6 object-contain transition-transform duration-300 group-hover:scale-110 drop-shadow-xs"
                     />
                   </div>
                 </div>
-                <span className="text-base font-extrabold tracking-tight text-foreground transition-colors group-hover:text-primary">
+                <span className="text-sm xl:text-base font-extrabold tracking-tight text-foreground transition-colors group-hover:text-primary">
                   Marginal
                 </span>
               </Link>
@@ -1835,11 +1835,11 @@ export function AppShell({
               <div className="hidden xl:block h-4 w-px bg-border/60 shrink-0" />
 
               {/* Top Navigation Menus */}
-              <nav className="flex items-center gap-1 xl:gap-1.5 min-w-0">
+              <nav className="flex items-center gap-1 xl:gap-1.5 min-w-0 overflow-x-auto no-scrollbar py-0.5">
                 <Link
                   to="/dashboard"
                   className={cn(
-                    "flex items-center gap-1.5 h-8 px-2.5 xl:px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                    "flex items-center gap-1.5 h-8 px-2 xl:px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
                     pathname === "/dashboard"
                       ? "bg-primary/10 text-primary font-semibold border border-primary/25 shadow-2xs"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/70",
@@ -1853,7 +1853,7 @@ export function AppShell({
                 <Link
                   to="/review"
                   className={cn(
-                    "flex items-center gap-1.5 h-8 px-2.5 xl:px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                    "flex items-center gap-1.5 h-8 px-2 xl:px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
                     pathname.startsWith("/review")
                       ? "bg-primary/10 text-primary font-semibold border border-primary/25 shadow-2xs"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/70",
@@ -1861,7 +1861,8 @@ export function AppShell({
                   title="Diagnostics, Assessment Objective Radar & Performance Review"
                 >
                   <ClipboardCheck className="size-3.5 shrink-0 text-indigo-500" />
-                  <span>Diagnostics &amp; Review</span>
+                  <span className="hidden 2xl:inline">Diagnostics &amp; </span>
+                  <span>Review</span>
                 </Link>
 
                 {/* Exam Practice Dropdown */}
@@ -1871,14 +1872,15 @@ export function AppShell({
                       <button
                         type="button"
                         className={cn(
-                          "group flex items-center gap-1.5 h-8 px-2.5 xl:px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                          "group flex items-center gap-1.5 h-8 px-2 xl:px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
                           isPracticeActive
                             ? "bg-primary/10 text-primary font-semibold border border-primary/25 shadow-2xs"
                             : "text-muted-foreground hover:text-foreground hover:bg-muted/70",
                         )}
                       >
                         <PenLine className="size-3.5 shrink-0 text-primary" />
-                        <span>Exam Practice</span>
+                        <span className="hidden xl:inline">Exam </span>
+                        <span>Practice</span>
                         <ChevronDown className="size-3 opacity-50 group-data-[state=open]:rotate-180 transition-transform duration-200 shrink-0" />
                       </button>
                     </DropdownMenuTrigger>
@@ -1935,14 +1937,15 @@ export function AppShell({
                       <button
                         type="button"
                         className={cn(
-                          "group flex items-center gap-1.5 h-8 px-2.5 xl:px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                          "group flex items-center gap-1.5 h-8 px-2 xl:px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
                           isSyllabusActive
                             ? "bg-primary/10 text-primary font-semibold border border-primary/25 shadow-2xs"
                             : "text-muted-foreground hover:text-foreground hover:bg-muted/70",
                         )}
                       >
                         <BookOpen className="size-3.5 shrink-0 text-sky-500" />
-                        <span>Syllabus Resources</span>
+                        <span>Syllabus</span>
+                        <span className="hidden 2xl:inline">Resources</span>
                         <ChevronDown className="size-3 opacity-50 group-data-[state=open]:rotate-180 transition-transform duration-200 shrink-0" />
                       </button>
                     </DropdownMenuTrigger>
@@ -1989,7 +1992,7 @@ export function AppShell({
                 <Link
                   to="/classes"
                   className={cn(
-                    "flex items-center gap-1.5 h-8 px-2.5 xl:px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
+                    "flex items-center gap-1.5 h-8 px-2 xl:px-2.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-all cursor-pointer",
                     pathname.startsWith("/classes")
                       ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold border border-emerald-500/25 shadow-2xs"
                       : "text-muted-foreground hover:text-foreground hover:bg-muted/70",
@@ -2007,15 +2010,16 @@ export function AppShell({
                       <button
                         type="button"
                         className={cn(
-                          "group flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer border shadow-2xs",
+                          "group flex items-center gap-1.5 h-8 px-2 xl:px-2.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-all cursor-pointer border shadow-2xs",
                           pathname.startsWith("/admin")
                             ? "border-purple-500/40 bg-purple-500/20 text-purple-700 dark:text-purple-300"
                             : "border-purple-500/25 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/15",
                         )}
                       >
                         <ShieldCheck className="size-3.5 text-purple-600 dark:text-purple-400 shrink-0" />
-                        <span>Administration</span>
-                        <span className="text-[9px] font-mono font-bold px-1 py-0 rounded bg-purple-500/20 text-purple-700 dark:text-purple-300">
+                        <span className="hidden 2xl:inline">Administration</span>
+                        <span className="2xl:hidden">Admin</span>
+                        <span className="hidden 2xl:inline text-[9px] font-mono font-bold px-1 py-0 rounded bg-purple-500/20 text-purple-700 dark:text-purple-300">
                           Root
                         </span>
                         <ChevronDown className="size-3 opacity-60 group-data-[state=open]:rotate-180 transition-transform duration-200 shrink-0" />
@@ -2062,26 +2066,28 @@ export function AppShell({
             </div>
 
             {/* Right: Clean, Uncrowded Action Toolbar */}
-            <div className="flex items-center gap-2 xl:gap-2.5 shrink-0 ml-auto">
+            <div className="flex items-center gap-1.5 xl:gap-2 shrink-0 ml-auto">
               {/* Pro Status / Upgrade Pill */}
               {isPaidUser ? (
                 <Link
                   to="/pricing"
-                  className="hidden sm:inline-flex items-center gap-1.5 h-8 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/15 px-2.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 transition-all shrink-0"
+                  className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/15 px-2 xl:px-2.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 transition-all shrink-0 whitespace-nowrap"
                   title={`Active Plan: ${subscription?.tierName ?? "Marginal Pro"}`}
                 >
                   <Crown className="size-3.5 text-emerald-500 shrink-0" />
                   <span className="hidden xl:inline">{isUserAdmin ? "Admin · Pro" : "Pro Active"}</span>
+                  <span className="xl:hidden">Pro</span>
                 </Link>
               ) : (
                 <Link
                   to="/payment"
                   search={{ tier: "pro", cycle: "monthly" }}
-                  className="hidden sm:inline-flex items-center gap-1.5 h-8 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 px-2.5 text-[11px] font-bold text-primary transition-all shrink-0 shadow-2xs"
+                  className="inline-flex items-center gap-1.5 h-8 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 px-2 xl:px-2.5 text-[11px] font-bold text-primary transition-all shrink-0 shadow-2xs whitespace-nowrap"
                   title="Unlock Marginal Pro: Full Paper Simulator, Live Examiner, Chatbot & V10-Frontier"
                 >
                   <Crown className="size-3.5 shrink-0" />
-                  <span>Upgrade Pro</span>
+                  <span className="hidden xl:inline">Upgrade Pro</span>
+                  <span className="xl:hidden">Pro</span>
                 </Link>
               )}
 
@@ -2089,12 +2095,12 @@ export function AppShell({
               <button
                 type="button"
                 onClick={() => setCommandOpen(true)}
-                className="flex items-center gap-1.5 h-8 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted/60 hover:border-primary/40 px-2.5 text-xs text-muted-foreground hover:text-foreground transition-all cursor-pointer shadow-2xs group w-24 sm:w-28 xl:w-32 shrink-0"
+                className="flex items-center justify-center xl:justify-start gap-1.5 h-8 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted/60 hover:border-primary/40 px-2 xl:px-2.5 text-xs text-muted-foreground hover:text-foreground transition-all cursor-pointer shadow-2xs group w-8 xl:w-28 2xl:w-36 shrink-0"
                 title="Search Cambridge 9708 definitions, diagrams & tools (⌘K)"
               >
                 <SearchIcon className="size-3.5 text-primary group-hover:scale-110 transition-transform shrink-0" />
-                <span className="truncate text-muted-foreground/90 font-medium hidden sm:inline">Search...</span>
-                <kbd className="pointer-events-none hidden xl:inline-flex h-4.5 select-none items-center gap-0.5 rounded border border-border/80 bg-background/90 px-1 font-mono text-[9px] font-medium text-muted-foreground ml-auto shadow-2xs shrink-0">
+                <span className="truncate text-muted-foreground/90 font-medium hidden xl:inline">Search...</span>
+                <kbd className="pointer-events-none hidden 2xl:inline-flex h-4.5 select-none items-center gap-0.5 rounded border border-border/80 bg-background/90 px-1 font-mono text-[9px] font-medium text-muted-foreground ml-auto shadow-2xs shrink-0">
                   ⌘K
                 </kbd>
               </button>

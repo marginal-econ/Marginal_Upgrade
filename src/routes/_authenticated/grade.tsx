@@ -1392,7 +1392,7 @@ function GradePage() {
       )}
 
       {/* Top Google Docs Command Bar (Single-Row, Ultra-Refined, Non-Wrapping) */}
-      <div className="sticky top-12 z-20 backdrop-blur-md bg-background/90 border-b border-border/60 py-2.5 px-3.5 sm:px-6 md:px-8">
+      <div className="sticky top-[49px] lg:top-14 z-20 backdrop-blur-md bg-background/95 border-b border-border/60 py-2.5 px-3.5 sm:px-6 md:px-8">
         <div className="max-w-5xl 2xl:max-w-6xl mx-auto flex items-center justify-between gap-3 flex-wrap">
           {/* Left: Document Identity & Word count */}
           <div className="flex items-center gap-2.5">

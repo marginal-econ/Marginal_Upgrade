@@ -76,9 +76,9 @@ import {
   type PricingTierConfig,
 } from "@/lib/pricing-plans";
 import {
-  getAllCurrencyBreakdowns,
-  convertFromUsd,
-  formatCurrencyAmount,
+  getAllCurrencyBreakdownsFromInr,
+  convertFromInr,
+  formatCurrencyFromInr,
   CURRENCY_LIST,
   SUPPORTED_CURRENCIES,
   type CurrencyCode,
@@ -129,8 +129,8 @@ export function PricingAdminPanel() {
     name: "",
     tagline: "",
     badge: "Exclusive",
-    monthlyPrice: 49,
-    annualPrice: 490,
+    monthlyPrice: 399,
+    annualPrice: 3990,
     essaysPerMonth: 20,
     liveCredits: 6,
     hasExperimentalLabs: false,
@@ -206,34 +206,26 @@ export function PricingAdminPanel() {
     onError: (err: any) => toast.error(err?.message || "Failed to update user credits."),
   });
 
-  // List of all tiers in canonical order
+  // List of the 3 canonical INR tiers
   const uniqueTierKeys = useMemo(() => {
-    const standardOrder = [
-      "foundation",
-      "scholar_plus",
-      "pro",
-      "mastery",
-      "elite",
-      "revision_sprint",
-      "institutional_scholar",
-    ];
-    const set = new Set([...standardOrder, ...Object.keys(DEFAULT_PRICING_PLANS), ...Object.keys(activePlans)]);
-    return Array.from(set).filter((k) => k in DEFAULT_PRICING_PLANS || k in activePlans);
+    const standardOrder = ["foundation", "pro", "elite"];
+    return standardOrder.filter((k) => k in DEFAULT_PRICING_PLANS || k in activePlans);
   }, [activePlans]);
 
-  // Read current tier state with guaranteed fallback for all 7 plans and custom tiers
+  // Read current tier state with guaranteed fallback for all 3 INR tiers
   const getTierState = (tierKey: string): PricingTierConfig => {
     if (tierForms[tierKey]) return tierForms[tierKey];
     const defaultTier = (DEFAULT_PRICING_PLANS as any)[tierKey];
     const base = activePlans[tierKey] || defaultTier || {
       name: tierKey,
       tagline: "Platform membership plan",
-      monthlyPrice: 199,
-      annualPrice: 1999,
-      annualEquivalentMonthly: 166,
-      savePct: 16,
-      essaysPerMonth: 15,
-      liveCredits: 4,
+      currency: "INR" as const,
+      monthlyPrice: 299,
+      annualPrice: 2990,
+      annualEquivalentMonthly: 249,
+      savePct: 17,
+      essaysPerMonth: 8,
+      liveCredits: 2,
       hasExperimentalLabs: false,
       isPublic: true,
       features: [],
@@ -514,7 +506,7 @@ export function PricingAdminPanel() {
             const isDirty = Boolean(tierForms[tierKey]);
             const isSaving = updateTierMutation.isPending && updateTierMutation.variables?.tier === tierKey;
             const isExpanded = Boolean(expandedRestrictions[tierKey]);
-            const isCustomOrUnlisted = !["foundation", "scholar_plus", "pro", "mastery", "elite"].includes(tierKey);
+            const isCustomOrUnlisted = !["foundation", "pro", "elite"].includes(tierKey);
 
             // Segregated feature counts
             const restrictions = current.restrictions || DEFAULT_RESTRICTIONS;
@@ -707,10 +699,10 @@ export function PricingAdminPanel() {
                     </div>
                   </div>
 
-                  {/* Pricing Inputs ($ USD Base) */}
+                  {/* Pricing Inputs (₹ INR Base) */}
                   <div className="grid grid-cols-2 gap-3 text-xs pt-0.5">
                     <div>
-                      <Label className="text-[11px] text-muted-foreground font-medium">Monthly ($ USD)</Label>
+                      <Label className="text-[11px] text-muted-foreground font-medium">Monthly (₹ INR)</Label>
                       <Input
                         type="number"
                         value={current.monthlyPrice}
@@ -726,7 +718,7 @@ export function PricingAdminPanel() {
                     <div>
                       <div className="flex items-center justify-between gap-1">
                         <Label className="text-[11px] text-muted-foreground font-medium whitespace-nowrap">
-                          Annual ($ USD)
+                          Annual (₹ INR)
                         </Label>
                         {current.annualPrice > 0 && current.monthlyPrice > 0 && (
                           <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap shrink-0">
@@ -748,7 +740,7 @@ export function PricingAdminPanel() {
                     </div>
                   </div>
 
-                  {/* All Currencies Preview Breakdown (Live across top international currencies) */}
+                  {/* All Currencies Preview Breakdown (Converted from INR base to USD/GBP/EUR/SGD/AED) */}
                   <div className="p-2.5 rounded-xl border border-border/70 bg-muted/20 space-y-1.5">
                     <div className="flex items-center justify-between text-[10px]">
                       <span className="font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
@@ -756,12 +748,12 @@ export function PricingAdminPanel() {
                         All Currencies
                       </span>
                       <span className="font-mono text-muted-foreground text-[10px]">
-                        Base: ${current.monthlyPrice || 0}/mo
+                        Base: ₹{current.monthlyPrice || 0}/mo
                       </span>
                     </div>
                     <div className="grid grid-cols-2 gap-1 text-[11px]">
-                      {getAllCurrencyBreakdowns(current.monthlyPrice || 0)
-                        .filter((c) => ["USD", "INR", "GBP", "EUR", "SGD", "AED"].includes(c.code))
+                      {getAllCurrencyBreakdownsFromInr(current.monthlyPrice || 0)
+                        .filter((c) => ["INR", "USD", "GBP", "EUR", "SGD", "AED"].includes(c.code))
                         .map((c) => (
                           <div
                             key={c.code}
@@ -782,10 +774,10 @@ export function PricingAdminPanel() {
                       <div className="pt-1 border-t border-border/40 flex items-center justify-between text-[10px] text-muted-foreground">
                         <span className="text-[9.5px]">Annual:</span>
                         <div className="flex items-center gap-2 font-mono text-[9.5px]">
-                          <span>🇺🇸 ${current.annualPrice}</span>
-                          <span>🇮🇳 ₹{convertFromUsd(current.annualPrice, "INR").toLocaleString()}</span>
-                          <span>🇬🇧 £{convertFromUsd(current.annualPrice, "GBP")}</span>
-                          <span>🇪🇺 €{convertFromUsd(current.annualPrice, "EUR")}</span>
+                          <span>🇮🇳 ₹{current.annualPrice.toLocaleString("en-IN")}</span>
+                          <span>🇺🇸 {formatCurrencyFromInr(current.annualPrice, "USD")}</span>
+                          <span>🇬🇧 {formatCurrencyFromInr(current.annualPrice, "GBP")}</span>
+                          <span>🇪🇺 {formatCurrencyFromInr(current.annualPrice, "EUR")}</span>
                         </div>
                       </div>
                     )}
@@ -1535,7 +1527,7 @@ export function PricingAdminPanel() {
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1">
-                <Label className="text-[11px]">Monthly Price ($ USD)</Label>
+                <Label className="text-[11px]">Monthly Price (₹ INR)</Label>
                 <Input
                   type="number"
                   value={newPlan.monthlyPrice}
@@ -1546,7 +1538,7 @@ export function PricingAdminPanel() {
                 />
               </div>
               <div className="space-y-1">
-                <Label className="text-[11px]">Annual Price ($ USD)</Label>
+                <Label className="text-[11px]">Annual Price (₹ INR)</Label>
                 <Input
                   type="number"
                   value={newPlan.annualPrice}
@@ -1565,8 +1557,8 @@ export function PricingAdminPanel() {
                 Live Multi-Currency Breakdown
               </span>
               <div className="grid grid-cols-3 gap-1">
-                {getAllCurrencyBreakdowns(newPlan.monthlyPrice || 0)
-                  .filter((c) => ["USD", "INR", "GBP", "EUR", "SGD", "AED"].includes(c.code))
+                {getAllCurrencyBreakdownsFromInr(newPlan.monthlyPrice || 0)
+                  .filter((c) => ["INR", "USD", "GBP", "EUR", "SGD", "AED"].includes(c.code))
                   .map((c) => (
                     <div key={c.code} className="p-1 rounded bg-background border border-border/40 text-[10px] flex items-center justify-between">
                       <span className="text-muted-foreground">{c.flag} {c.code}</span>
@@ -1662,7 +1654,7 @@ export function PricingAdminPanel() {
               <span>All Currencies Platform Pricing Matrix</span>
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Live international student prices across all 8 supported currencies, calculated from active USD base pricing. Students see localized prices and can toggle their currency anytime on /pricing and during checkout.
+              Live international student prices across all 8 supported currencies, calculated from exact INR base pricing (₹299 / ₹499 / ₹599). Students see INR by default for UPI checkout and can switch to USD or local currencies anytime.
             </DialogDescription>
           </DialogHeader>
 
@@ -1672,8 +1664,8 @@ export function PricingAdminPanel() {
                 <thead>
                   <tr className="border-b border-border bg-muted/60 text-muted-foreground font-semibold">
                     <th className="py-2.5 px-3">Plan Name</th>
-                    <th className="py-2.5 px-2 text-right">🇺🇸 USD</th>
                     <th className="py-2.5 px-2 text-right">🇮🇳 INR</th>
+                    <th className="py-2.5 px-2 text-right">🇺🇸 USD</th>
                     <th className="py-2.5 px-2 text-right">🇬🇧 GBP</th>
                     <th className="py-2.5 px-2 text-right">🇪🇺 EUR</th>
                     <th className="py-2.5 px-2 text-right">🇸🇬 SGD</th>
@@ -1694,28 +1686,28 @@ export function PricingAdminPanel() {
                           <span className="font-mono text-[10px] text-muted-foreground">{tierKey}</span>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-bold text-foreground">
-                          ${current.monthlyPrice}
-                          <span className="block text-[10px] text-muted-foreground font-normal">${current.annualPrice}/yr</span>
+                          ₹{current.monthlyPrice.toLocaleString("en-IN")}
+                          <span className="block text-[10px] text-muted-foreground font-normal">₹{current.annualPrice.toLocaleString("en-IN")}/yr</span>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-semibold text-foreground">
-                          ₹{convertFromUsd(current.monthlyPrice, "INR").toLocaleString()}
-                          <span className="block text-[10px] text-muted-foreground font-normal">₹{convertFromUsd(current.annualPrice, "INR").toLocaleString()}/yr</span>
+                          {formatCurrencyFromInr(current.monthlyPrice, "USD")}
+                          <span className="block text-[10px] text-muted-foreground font-normal">{formatCurrencyFromInr(current.annualPrice, "USD")}/yr</span>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-semibold text-foreground">
-                          £{convertFromUsd(current.monthlyPrice, "GBP")}
-                          <span className="block text-[10px] text-muted-foreground font-normal">£{convertFromUsd(current.annualPrice, "GBP")}/yr</span>
+                          {formatCurrencyFromInr(current.monthlyPrice, "GBP")}
+                          <span className="block text-[10px] text-muted-foreground font-normal">{formatCurrencyFromInr(current.annualPrice, "GBP")}/yr</span>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-semibold text-foreground">
-                          €{convertFromUsd(current.monthlyPrice, "EUR")}
-                          <span className="block text-[10px] text-muted-foreground font-normal">€{convertFromUsd(current.annualPrice, "EUR")}/yr</span>
+                          {formatCurrencyFromInr(current.monthlyPrice, "EUR")}
+                          <span className="block text-[10px] text-muted-foreground font-normal">{formatCurrencyFromInr(current.annualPrice, "EUR")}/yr</span>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-semibold text-foreground">
-                          S${convertFromUsd(current.monthlyPrice, "SGD")}
-                          <span className="block text-[10px] text-muted-foreground font-normal">S${convertFromUsd(current.annualPrice, "SGD")}/yr</span>
+                          {formatCurrencyFromInr(current.monthlyPrice, "SGD")}
+                          <span className="block text-[10px] text-muted-foreground font-normal">{formatCurrencyFromInr(current.annualPrice, "SGD")}/yr</span>
                         </td>
                         <td className="py-2.5 px-2 text-right font-mono font-semibold text-foreground">
-                          AED {convertFromUsd(current.monthlyPrice, "AED")}
-                          <span className="block text-[10px] text-muted-foreground font-normal">AED {convertFromUsd(current.annualPrice, "AED")}/yr</span>
+                          {formatCurrencyFromInr(current.monthlyPrice, "AED")}
+                          <span className="block text-[10px] text-muted-foreground font-normal">{formatCurrencyFromInr(current.annualPrice, "AED")}/yr</span>
                         </td>
                         <td className="py-2.5 px-2 text-center font-bold text-foreground">
                           {current.essaysPerMonth}
@@ -1747,7 +1739,7 @@ export function PricingAdminPanel() {
                 Multi-Currency Information
               </p>
               <p className="text-[11px] leading-relaxed">
-                Base prices are saved in USD. Exchange rates automatically recalculate into local currency price points (with charm pricing in INR and integer rounding in GBP/EUR/SGD/AED). Students can freely switch currency at any time via the currency switcher.
+                Base prices are saved in INR so Direct UPI settles in exact ₹299 / ₹499 / ₹599 amounts. Exchange rates automatically convert into USD, GBP, EUR, SGD, and AED equivalents when international students toggle currencies.
               </p>
             </div>
           </div>

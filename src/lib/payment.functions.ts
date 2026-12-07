@@ -419,10 +419,10 @@ export const activateSubscriptionTier = createServerFn({ method: "POST" })
     } catch {}
 
     const planConfig = livePlans[data.tier] ?? livePlans[mappedTier] ?? (DEFAULT_PRICING_PLANS as any)[mappedTier];
-    const baseUsd =
+    const baseAmount =
       data.billingCycle === "annual"
-        ? planConfig?.annualPrice ?? 590
-        : planConfig?.monthlyPrice ?? 59;
+        ? planConfig?.annualPrice ?? 4990
+        : planConfig?.monthlyPrice ?? 499;
 
     // Authorization check: ONLY Admin, 100%-verified coupon grant, or valid Razorpay HMAC signature!
     let verifiedBy: "admin_grant" | "coupon_100" | "razorpay_hmac" | null = null;
@@ -430,7 +430,7 @@ export const activateSubscriptionTier = createServerFn({ method: "POST" })
     if (isAdmin && data.isSimulation) {
       verifiedBy = "admin_grant";
     } else if (data.couponCode && data.couponCode.trim()) {
-      const couponRes = await evaluateCouponServerSide(data.couponCode, data.tier, baseUsd);
+      const couponRes = await evaluateCouponServerSide(data.couponCode, data.tier, baseAmount);
       if (couponRes.isFreeGrant) {
         verifiedBy = "coupon_100";
       }
@@ -579,7 +579,7 @@ export const listUpiPaymentRequests = createServerFn({ method: "GET" })
         location: parsed.location || null,
         billingCycle: parsed.billingCycle || "monthly",
         tier: (parsed.tier || "foundation") as PlanTier,
-        amount: parsed.amount || (parsed.tier === "foundation" ? 99 : parsed.tier === "scholar_plus" ? 199 : parsed.tier === "pro" ? 399 : parsed.tier === "mastery" ? 699 : 999),
+        amount: parsed.amount || (parsed.tier === "foundation" ? 299 : parsed.tier === "pro" ? 499 : 599),
         utr: parsed.utr || row.term.replace("__UPI_REQ_", ""),
         status: (parsed.status || "pending") as "pending" | "approved" | "rejected",
         submittedAt: parsed.submittedAt || row.created_at,

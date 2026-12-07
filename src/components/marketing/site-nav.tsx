@@ -29,12 +29,6 @@ const NAV_SECTIONS: ReadonlyArray<NavSection> = [
 
 const MOBILE_NAV_SECTIONS: ReadonlyArray<NavSection> = [
   ...NAV_SECTIONS,
-  {
-    id: "marginalite",
-    label: "Marginalite (IGCSE 0455)",
-    href: "https://lite.marginal-econ.com/",
-    external: true,
-  },
 ];
 
 const SECTION_IDS = NAV_SECTIONS.filter((s) => !("to" in s) && !s.external).map((section) => section.id);
@@ -88,7 +82,7 @@ export function SiteNavLinks() {
   return (
     <nav
       aria-label="Sections"
-      className="hidden items-center gap-2.5 lg:gap-3 xl:gap-5 2xl:gap-7 text-xs xl:text-sm font-medium lg:flex shrink-0 whitespace-nowrap"
+      className="hidden items-center gap-4 lg:gap-5 xl:gap-7 2xl:gap-8 text-xs xl:text-sm font-medium lg:flex shrink-0 whitespace-nowrap"
     >
       {NAV_SECTIONS.map((section) => {
         if (section.external && section.href) {
@@ -99,7 +93,7 @@ export function SiteNavLinks() {
               target="_blank"
               rel="noopener noreferrer"
               className="nav-link whitespace-nowrap shrink-0 text-sky-600 dark:text-sky-400 font-bold hover:text-sky-500 transition-colors text-xs xl:text-sm inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 shadow-2xs"
-              title="Visit Marginal Lite (https://lite.marginal-econ.com/)"
+              title={section.label}
             >
               <Zap className="size-3 text-sky-500 fill-sky-500" />
               <span>{section.label}</span>
@@ -219,7 +213,7 @@ export function SiteNavMobile() {
                   className="flex items-center justify-between rounded-lg px-3 py-3 text-sm font-bold text-purple-700 dark:text-purple-300 hover:bg-purple-500/10 transition-colors"
                 >
                   <div className="flex items-center gap-2">
-                    <img src="/marginal-m-icon-clean.png" alt="Marginalite" className="size-4 object-contain" />
+                    <img src="/marginal-m-icon-clean.png" alt={section.label} className="size-4 object-contain" />
                     <span>{section.label}</span>
                   </div>
                   <ExternalLink className="size-3.5 opacity-70" />

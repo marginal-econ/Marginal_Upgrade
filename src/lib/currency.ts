@@ -93,16 +93,61 @@ export const SUPPORTED_CURRENCIES: Record<CurrencyCode, CurrencyMeta> = {
 
 export const CURRENCY_LIST = Object.values(SUPPORTED_CURRENCIES);
 
-export const DEFAULT_CURRENCY: CurrencyCode = "USD";
+export const DEFAULT_CURRENCY: CurrencyCode = "INR";
 
 const STORAGE_KEY = "marginal_currency_preference";
 
 /**
- * Clean localized integer/charm rounding for student pricing:
- * USD: $19, $35, $59, $99, $179
- * INR: ₹1,599, ₹2,999, ₹4,999, etc.
- * GBP: £15, £28, £47, etc.
- * EUR: €18, €32, €55, etc.
+ * Convert a base INR amount (e.g. ₹299, ₹499, ₹599) to the target currency.
+ * Preserves exact integer INR amounts for UPI payments, and accurately converts
+ * to USD, GBP, EUR, SGD, AED, CAD, AUD at configured exchange rates.
+ */
+export function convertFromInr(amountInInr: number, targetCurrency: CurrencyCode): number {
+  if (amountInInr === 0) return 0;
+  if (targetCurrency === "INR") {
+    return Math.round(amountInInr);
+  }
+  const meta = SUPPORTED_CURRENCIES[targetCurrency] || SUPPORTED_CURRENCIES.USD;
+  const usd = amountInInr / SUPPORTED_CURRENCIES.INR.rateAgainstUsd;
+  const raw = usd * meta.rateAgainstUsd;
+  return Math.round(raw * 100) / 100;
+}
+
+/**
+ * Format an INR base amount in the target currency with proper symbol and decimals.
+ */
+export function formatCurrencyFromInr(
+  amountInInr: number,
+  currencyCode: CurrencyCode = DEFAULT_CURRENCY,
+  options?: { showFree?: boolean; compact?: boolean },
+): string {
+  if (amountInInr === 0 && options?.showFree) {
+    return "Free";
+  }
+
+  const meta = SUPPORTED_CURRENCIES[currencyCode] || SUPPORTED_CURRENCIES.INR;
+  const converted = convertFromInr(amountInInr, currencyCode);
+  const isWhole = Math.abs(converted % 1) < 0.005;
+
+  const formattedNumber =
+    currencyCode === "INR" || isWhole
+      ? Math.round(converted).toLocaleString(currencyCode === "INR" ? "en-IN" : undefined, {
+          maximumFractionDigits: 0,
+        })
+      : converted.toLocaleString(undefined, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+
+  if (meta.symbolPosition === "suffix") {
+    return `${formattedNumber} ${meta.symbol.trim()}`;
+  }
+  return `${meta.symbol}${formattedNumber}`;
+}
+
+/**
+ * Clean localized integer/charm rounding when converting from a USD base amount
+ * (used for legacy/institutional USD-denominated packages).
  */
 export function convertFromUsd(amountInUsd: number, targetCurrency: CurrencyCode): number {
   if (amountInUsd === 0) return 0;
@@ -110,11 +155,9 @@ export function convertFromUsd(amountInUsd: number, targetCurrency: CurrencyCode
   const raw = amountInUsd * meta.rateAgainstUsd;
 
   if (targetCurrency === "INR") {
-    // Round to clean psychological price point ending in 99 or nearest 100 for big figures
     if (raw < 1000) {
       return Math.round(raw / 10) * 10;
     }
-    // E.g. 1615 -> 1599, 2975 -> 2999, 5015 -> 4999
     const hundreds = Math.round(raw / 100) * 100;
     return hundreds > 100 ? hundreds - 1 : hundreds;
   }
@@ -123,7 +166,6 @@ export function convertFromUsd(amountInUsd: number, targetCurrency: CurrencyCode
     return Math.round(raw);
   }
 
-  // Western currencies (USD, GBP, EUR, SGD, CAD, AUD): round to whole integer
   return Math.round(raw);
 }
 
@@ -132,7 +174,7 @@ export function convertFromUsd(amountInUsd: number, targetCurrency: CurrencyCode
  */
 export function formatCurrencyAmount(
   amountInUsd: number,
-  currencyCode: CurrencyCode = "USD",
+  currencyCode: CurrencyCode = DEFAULT_CURRENCY,
   options?: { showFree?: boolean; compact?: boolean },
 ): string {
   if (amountInUsd === 0 && options?.showFree) {
@@ -142,7 +184,7 @@ export function formatCurrencyAmount(
   const meta = SUPPORTED_CURRENCIES[currencyCode] || SUPPORTED_CURRENCIES.USD;
   const converted = convertFromUsd(amountInUsd, currencyCode);
 
-  const formattedNumber = converted.toLocaleString(undefined, {
+  const formattedNumber = converted.toLocaleString(currencyCode === "INR" ? "en-IN" : undefined, {
     maximumFractionDigits: 0,
   });
 
@@ -162,7 +204,24 @@ export interface MultiCurrencyBreakdownItem {
 }
 
 /**
- * Returns the price calculated simultaneously across all supported currencies (for Admin & global comparison).
+ * Returns the INR-based price calculated simultaneously across all supported currencies.
+ */
+export function getAllCurrencyBreakdownsFromInr(amountInInr: number): MultiCurrencyBreakdownItem[] {
+  return CURRENCY_LIST.map((meta) => {
+    const amount = convertFromInr(amountInInr, meta.code);
+    return {
+      code: meta.code,
+      symbol: meta.symbol,
+      flag: meta.flag,
+      name: meta.name,
+      amount,
+      formatted: formatCurrencyFromInr(amountInInr, meta.code),
+    };
+  });
+}
+
+/**
+ * Returns a USD-based price calculated across all supported currencies.
  */
 export function getAllCurrencyBreakdowns(amountInUsd: number): MultiCurrencyBreakdownItem[] {
   return CURRENCY_LIST.map((meta) => {

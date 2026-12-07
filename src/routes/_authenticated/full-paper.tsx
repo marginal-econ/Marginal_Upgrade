@@ -1225,7 +1225,7 @@ function FullPaperSimulatorPage() {
     return (
       <div className="w-full max-w-[1600px] mx-auto p-3 sm:p-5 space-y-4">
         {/* Sticky Exam Control Header */}
-        <div className="sticky top-2 z-30 rounded-2xl border border-border/80 bg-card/95 backdrop-blur-md p-3 sm:p-4 shadow-sm space-y-3">
+        <div className="sticky top-14 lg:top-16 z-20 rounded-2xl border border-border/80 bg-card/95 backdrop-blur-md p-3 sm:p-4 shadow-sm space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2.5 min-w-0">
               <Button

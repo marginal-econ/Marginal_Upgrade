@@ -624,7 +624,7 @@ function AdminPage() {
       {/* ── Studio Layout: Left Sidebar + Right Workspace ── */}
       <div className="flex flex-1 flex-col md:flex-row min-h-[calc(100vh-140px)] border-t border-border/70">
         {/* Mobile Horizontal Selector (< md) */}
-        <div className="md:hidden border-b border-border/70 bg-card/95 backdrop-blur-md p-3 space-y-2 sticky top-12 z-20 shadow-xs">
+        <div className="md:hidden border-b border-border/70 bg-card/95 backdrop-blur-md p-3 space-y-2 sticky top-[49px] z-20 shadow-xs">
           <div className="flex items-center justify-between text-xs text-muted-foreground">
             <span className="font-semibold uppercase tracking-wider text-[10px]">Studio Module:</span>
             <span className="font-medium text-foreground">{currentSection.title}</span>
@@ -646,7 +646,7 @@ function AdminPage() {
         </div>
 
         {/* Desktop Left-Hand Studio Sidebar (md:) — Sticky locked on viewport scroll with ambient effects */}
-        <aside className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col justify-between border-r border-border/70 bg-card/60 backdrop-blur-xl p-3.5 space-y-3 sticky top-12 h-[calc(100dvh-3rem)] self-start overflow-hidden z-20 relative shadow-sm">
+        <aside className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col justify-between border-r border-border/70 bg-card/60 backdrop-blur-xl p-3.5 space-y-3 sticky top-14 h-[calc(100dvh-3.5rem)] self-start overflow-hidden z-20 relative shadow-sm">
           {/* Ambient lighting orb */}
           <div className="pointer-events-none absolute -top-10 -left-10 size-36 rounded-full bg-gradient-to-br from-purple-500/15 to-primary/10 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-10 -right-10 size-36 rounded-full bg-gradient-to-tr from-indigo-500/10 to-transparent blur-2xl" />

@@ -1029,11 +1029,11 @@ export function CouponsAdminPanel() {
                     </p>
 
                     <div className="pt-2 border-t border-emerald-500/20 flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">Sample Pro Tier ($59/mo):</span>
+                      <span className="text-muted-foreground">Sample Pro Tier (₹499/mo):</span>
                       <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                         {formType === "percentage"
-                          ? `$${Math.max(0, Math.round(59 * (1 - (formValue || 0) / 100)))}/mo`
-                          : `-$${Math.min(59, Math.round((formValue || 0) / 85))}`}
+                          ? `₹${Math.max(0, Math.round(499 * (1 - (formValue || 0) / 100)))}/mo`
+                          : `-₹${Math.min(499, Math.round(formValue || 0))}`}
                       </span>
                     </div>
                   </div>

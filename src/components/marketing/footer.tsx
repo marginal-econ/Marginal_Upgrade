@@ -12,7 +12,6 @@ import { Minimize2, Sparkles } from "lucide-react";
 import { useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 
 const PRODUCT_LINKS = [
-  { label: "Marginalite (IGCSE Economics 0455) ↗", href: "https://lite.marginal-econ.com/", external: true },
   { label: "Pricing & Marginal Pro", href: "/pricing" },
   { label: "Watch it mark", href: "/#try" },
   { label: "What you get back", href: "/#result" },
@@ -286,14 +285,6 @@ export function SiteFooter({
             <Link to="/privacy" className="transition-colors hover:text-foreground">
               Privacy
             </Link>
-            <a
-              href="https://lite.marginal-econ.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-semibold text-purple-600 dark:text-purple-400 hover:text-purple-500 transition-colors inline-flex items-center gap-1"
-            >
-              Marginalite (IGCSE) ↗
-            </a>
             {onToggleTrialView || onToggleMinimalist ? (
               <button
                 type="button"

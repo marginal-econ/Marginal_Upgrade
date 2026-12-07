@@ -4,8 +4,11 @@ import {
   getStoredCurrency,
   setStoredCurrency,
   formatCurrencyAmount,
+  formatCurrencyFromInr,
   convertFromUsd,
+  convertFromInr,
   getAllCurrencyBreakdowns,
+  getAllCurrencyBreakdownsFromInr,
   SUPPORTED_CURRENCIES,
   type CurrencyCode,
   type CurrencyMeta,
@@ -15,7 +18,6 @@ export function useCurrency() {
   const [currency, setCurrencyState] = useState<CurrencyCode>(DEFAULT_CURRENCY);
 
   useEffect(() => {
-    // Sync initial state from localStorage after mount
     setCurrencyState(getStoredCurrency());
 
     const handleCustomEvent = (event: Event) => {
@@ -47,16 +49,24 @@ export function useCurrency() {
     setStoredCurrency(code);
   }, []);
 
-  const meta: CurrencyMeta = SUPPORTED_CURRENCIES[currency] || SUPPORTED_CURRENCIES.USD;
+  const meta: CurrencyMeta = SUPPORTED_CURRENCIES[currency] || SUPPORTED_CURRENCIES.INR;
 
   return {
     currency,
     setCurrency,
     meta,
-    format: (amountInUsd: number, options?: { showFree?: boolean; compact?: boolean }) =>
+    /** Format an INR-denominated price in the active display currency */
+    format: (amountInInr: number, options?: { showFree?: boolean; compact?: boolean }) =>
+      formatCurrencyFromInr(amountInInr, currency, options),
+    /** Format a USD-denominated price in the active display currency */
+    formatUsd: (amountInUsd: number, options?: { showFree?: boolean; compact?: boolean }) =>
       formatCurrencyAmount(amountInUsd, currency, options),
-    convert: (amountInUsd: number) => convertFromUsd(amountInUsd, currency),
-    allBreakdowns: (amountInUsd: number) => getAllCurrencyBreakdowns(amountInUsd),
+    /** Convert an INR-denominated price to the active display currency */
+    convert: (amountInInr: number) => convertFromInr(amountInInr, currency),
+    /** Convert a USD-denominated price to the active display currency */
+    convertUsd: (amountInUsd: number) => convertFromUsd(amountInUsd, currency),
+    allBreakdowns: (amountInInr: number) => getAllCurrencyBreakdownsFromInr(amountInInr),
+    allBreakdownsUsd: (amountInUsd: number) => getAllCurrencyBreakdowns(amountInUsd),
     supportedCurrencies: SUPPORTED_CURRENCIES,
   };
 }

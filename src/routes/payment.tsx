@@ -52,7 +52,7 @@ import { TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
 import { cn, copyTextToClipboard } from "@/lib/utils";
 import { useCurrency } from "@/hooks/use-currency";
 import { CurrencySelector } from "@/components/ui/currency-selector";
-import { convertFromUsd } from "@/lib/currency";
+import { convertFromInr, convertFromUsd } from "@/lib/currency";
 
 const searchSchema = z
   .object({
@@ -177,43 +177,14 @@ export const Route = createFileRoute("/payment")({
   component: PaymentPortalPage,
 });
 
-const TIER_PRICING = {
-  foundation: {
-    monthly: 19,
-    annual: 190,
-    annualMonthlyEq: 16,
-    savePct: 17,
-    tagline: "Foundation Scholar — 8 essays/mo and 2 AI Evaluation credits",
-  },
-  scholar_plus: {
-    monthly: 35,
-    annual: 349,
-    annualMonthlyEq: 29,
-    savePct: 17,
-    tagline: "Scholar Plus — 15 essays/mo and 4 AI Evaluation credits",
-  },
-  pro: {
-    monthly: 59,
-    annual: 590,
-    annualMonthlyEq: 49,
-    savePct: 17,
-    tagline: "Pro Accelerator — 25 essays/mo, 8 AI Evaluation credits, arbitration",
-  },
-  mastery: {
-    monthly: 99,
-    annual: 990,
-    annualMonthlyEq: 82,
-    savePct: 17,
-    tagline: "A* Mastery Sprint — 50 essays/mo, 14 AI Evaluation credits, handwriting OCR",
-  },
-  elite: {
-    monthly: 179,
-    annual: 1790,
-    annualMonthlyEq: 149,
-    savePct: 17,
-    tagline: "Cambridge Elite Pass — 75 essays/mo and 22 AI Evaluation credits",
-  },
-};
+function normalizeToThreeTier(raw?: string): string {
+  const clean = (raw || "foundation").replace("-", "_").toLowerCase();
+  if (clean.startsWith("school_")) return clean;
+  if (clean === "scholar_plus" || clean === "foundation") return "foundation";
+  if (clean === "pro" || clean === "revision_sprint") return "pro";
+  if (clean === "mastery" || clean === "elite" || clean === "institutional_scholar") return "elite";
+  return "foundation";
+}
 
 function PaymentPortalPage() {
   const search = Route.useSearch();
@@ -221,7 +192,7 @@ function PaymentPortalPage() {
   const queryClient = useQueryClient();
 
   const [selectedTier, setSelectedTier] = useState<string>(
-    (search.tier || "foundation").replace("-", "_")
+    normalizeToThreeTier(search.tier)
   );
   const [cycle, setCycle] = useState<"monthly" | "annual">(search.cycle || "monthly");
   const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "upi">("upi");
@@ -351,7 +322,7 @@ function PaymentPortalPage() {
     }
   }, [isSchoolMode]);
 
-  const { currency, setCurrency, format, convert, meta } = useCurrency();
+  const { currency, setCurrency, format, formatUsd, convert, convertUsd, meta } = useCurrency();
 
   const fetchPlatformPricing = useServerFn(getPlatformPricing);
   const platformPricingQuery = useQuery({
@@ -363,6 +334,7 @@ function PaymentPortalPage() {
   const activePlans = platformPricingQuery.data?.plans ?? DEFAULT_PRICING_PLANS;
 
   let baseAmountUsd = 0;
+  let baseAmountInr = 0;
   let activePlanName = "";
   let activePlanTagline = "";
   let savePct = 0;
@@ -370,33 +342,32 @@ function PaymentPortalPage() {
   if (isSchoolMode) {
     const sPlan = SCHOOL_PLANS[selectedTier] ?? SCHOOL_PLANS.school_starter;
     baseAmountUsd = cycle === "annual" ? sPlan.annualPrice : sPlan.monthlyPrice;
+    baseAmountInr = convertFromUsd(baseAmountUsd, "INR");
     activePlanName = sPlan.name;
     activePlanTagline = sPlan.tagline;
     savePct = sPlan.savePct;
   } else {
+    const canonicalTier = normalizeToThreeTier(selectedTier);
     const currentPlan =
-      activePlans[selectedTier] ??
-      (DEFAULT_PRICING_PLANS as any)[selectedTier] ??
+      activePlans[canonicalTier] ??
+      (DEFAULT_PRICING_PLANS as any)[canonicalTier] ??
       activePlans.foundation ??
       DEFAULT_PRICING_PLANS.foundation;
-    baseAmountUsd = cycle === "annual" ? currentPlan.annualPrice : currentPlan.monthlyPrice;
+    baseAmountInr = cycle === "annual" ? currentPlan.annualPrice : currentPlan.monthlyPrice;
+    baseAmountUsd = convertFromInr(baseAmountInr, "USD");
     activePlanName = isTeacherMode
-      ? selectedTier === "foundation"
+      ? canonicalTier === "foundation"
         ? "Individual Educator AI Pass"
-        : selectedTier === "scholar_plus"
-        ? "Senior Educator Pass"
-        : selectedTier === "pro"
+        : canonicalTier === "pro"
         ? "Department Lead Pass"
-        : selectedTier === "mastery"
-        ? "Mastery Department Pass"
         : "Elite Institutional Pass"
       : currentPlan.name;
     activePlanTagline = currentPlan.tagline;
     savePct = currentPlan.savePct;
   }
 
-  // Convert base USD amount to active localized currency
-  const finalBasePrice = convert(baseAmountUsd);
+  // Localized display price: student/teacher plans convert accurately from INR (₹299/499/599 -> USD etc.)
+  const finalBasePrice = isSchoolMode ? convertUsd(baseAmountUsd) : convert(baseAmountInr);
 
   const limits = TIER_LIMITS[selectedTier as PlanTier] ?? TIER_LIMITS.foundation;
 
@@ -417,24 +388,29 @@ function PaymentPortalPage() {
   const discountAmount = useMemo(() => {
     if (!appliedCoupon) return 0;
     if (appliedCoupon.type === "percentage") {
-      return Math.round((finalBasePrice * appliedCoupon.value) / 100);
+      const raw = (finalBasePrice * appliedCoupon.value) / 100;
+      return currency === "INR" ? Math.round(raw) : Math.round(raw * 100) / 100;
     }
     return Math.min(
       currency === "INR" ? appliedCoupon.value : convert(appliedCoupon.value),
       finalBasePrice,
     );
   }, [appliedCoupon, finalBasePrice, currency, convert]);
-  const payableAmount = Math.max(0, finalBasePrice - discountAmount);
-  // Alias for backward compatibility with existing component references
+  const payableAmount = Math.max(
+    0,
+    currency === "INR"
+      ? Math.round(finalBasePrice - discountAmount)
+      : Math.round((finalBasePrice - discountAmount) * 100) / 100,
+  );
   const finalPrice = payableAmount;
 
-  const baseAmountInr = convertFromUsd(baseAmountUsd, "INR");
+  // Exact integer INR for UPI checkout (UPI cannot convert USD to INR)
   const inrDiscount = !appliedCoupon
     ? 0
     : appliedCoupon.type === "percentage"
       ? Math.round((baseAmountInr * appliedCoupon.value) / 100)
       : Math.min(appliedCoupon.value, baseAmountInr);
-  const inrPayableAmount = Math.max(0, baseAmountInr - inrDiscount);
+  const inrPayableAmount = Math.max(0, Math.round(baseAmountInr - inrDiscount));
 
   const handleApplyCoupon = async (codeToTry?: string) => {
     const code = (codeToTry ?? couponInput).trim();
@@ -450,7 +426,7 @@ function PaymentPortalPage() {
           tier: selectedTier,
           audience: planAudience,
           billingCycle: cycle,
-          baseAmount: finalBasePrice,
+          baseAmount: Math.max(1, Math.round(isSchoolMode ? finalBasePrice : baseAmountInr)),
         },
       });
       setAppliedCoupon({
@@ -861,7 +837,7 @@ function PaymentPortalPage() {
             {isSchoolMode
               ? "Equip your economics department with bulk student essay allocations, teacher dashboard oversight, and shared mark scheme calibrations."
               : isTeacherMode
-              ? `Unlock personal Cambridge 9708 examiner AI marking, custom school mark scheme ingestion, and live Socratic coaching from ${format(19)}/mo.`
+              ? `Unlock personal Cambridge 9708 examiner AI marking, custom school mark scheme ingestion, and live Socratic coaching from ${format(299)}/mo.`
               : "Choose your Cambridge study tier, unlock instant AI evaluation credits, and begin scoring higher with official mark scheme calibrations."}
           </p>
         </div>
@@ -1101,7 +1077,7 @@ function PaymentPortalPage() {
                   Object.entries(SCHOOL_PLANS).map(([tierKey, sPlan]) => {
                     const isSelected = selectedTier === tierKey;
                     const priceShow =
-                      cycle === "annual" ? format(sPlan.annualEquivalentMonthly) : format(sPlan.monthlyPrice);
+                      cycle === "annual" ? formatUsd(sPlan.annualEquivalentMonthly) : formatUsd(sPlan.monthlyPrice);
 
                     return (
                       <div
@@ -1188,27 +1164,7 @@ function PaymentPortalPage() {
                     );
                   })
                 ) : (
-                  (() => {
-                    const preferredOrder = [
-                      "foundation",
-                      "scholar_plus",
-                      "pro",
-                      "mastery",
-                      "elite",
-                      "revision_sprint",
-                      "institutional_scholar",
-                    ];
-                    const orderedKeys = [
-                      ...preferredOrder.filter((k) => k in activePlans || k in DEFAULT_PRICING_PLANS),
-                      ...Object.keys(activePlans).filter((k) => !preferredOrder.includes(k)),
-                    ];
-                    const visibleKeys = orderedKeys.filter((k) => {
-                      const cfg = activePlans[k] ?? (DEFAULT_PRICING_PLANS as any)[k];
-                      if (!cfg) return false;
-                      return cfg.isPublic !== false || k === selectedTier;
-                    });
-                    return visibleKeys;
-                  })().map((tierKey) => {
+                  ["foundation", "pro", "elite"].map((tierKey) => {
                     const pPlan =
                       activePlans[tierKey] ??
                       (DEFAULT_PRICING_PLANS as any)[tierKey] ??
@@ -1231,21 +1187,14 @@ function PaymentPortalPage() {
                     if (isTeacherMode) {
                       if (tierKey === "foundation") {
                         tierTitle = "Individual Educator AI Pass";
-                        tierSubtitle = "Essential Educator Pass — Mark scheme ingestion, 8 Graded Essay evaluations/mo, 3 AI Diagnostic credits, full classroom manager";
+                        tierSubtitle = "Essential Educator Pass — Mark scheme ingestion, 8 Graded Essay evaluations/mo, 2 AI Diagnostic credits, full classroom manager";
                         tierBadge = "Educator AI Pass";
-                      } else if (tierKey === "scholar_plus") {
-                        tierTitle = "Senior Educator Pass";
-                        tierSubtitle = "15 Cambridge Graded Essay evaluations / mo, 5 AI Diagnostic Credits, custom curriculum mark schemes";
-                        tierBadge = "Senior Educator";
                       } else if (tierKey === "pro") {
                         tierTitle = "Department Lead Pass";
-                        tierSubtitle = "20 Cambridge Graded Essay evaluations / mo, 10 AI Diagnostic Credits, Dual-Model Principal Examiner Arbitration";
-                      } else if (tierKey === "mastery") {
-                        tierTitle = "Mastery Department Pass";
-                        tierSubtitle = "45 Graded Essay evaluations/mo, 20 AI Diagnostic credits, OCR handwriting scan";
+                        tierSubtitle = "25 Cambridge Graded Essay evaluations / mo, 8 AI Diagnostic Credits, Dual-Model Principal Examiner Arbitration";
                       } else if (tierKey === "elite") {
                         tierTitle = "Elite Institutional Pass";
-                        tierSubtitle = "80 Graded Essay evaluations/mo, 35 AI Diagnostic credits, full evaluation suite";
+                        tierSubtitle = "75 Graded Essay evaluations/mo, 22 AI Diagnostic credits, full evaluation suite";
                       }
                     }
 
@@ -1430,7 +1379,7 @@ function PaymentPortalPage() {
                             <p className="font-bold text-xs flex items-center gap-1.5">
                               <span className="font-mono tracking-wider">{appliedCoupon?.code}</span>
                               <Badge className="bg-emerald-600/20 text-emerald-700 dark:text-emerald-300 border-none text-[9px] px-1.5 py-0 font-bold">
-                                {appliedCoupon?.type === "percentage" ? `${appliedCoupon?.value}% OFF` : `${meta.symbol}${appliedCoupon?.value} OFF`}
+                                {appliedCoupon?.type === "percentage" ? `${appliedCoupon?.value}% OFF` : `₹${appliedCoupon?.value} OFF`}
                               </Badge>
                             </p>
                             <p className="text-[10px] text-muted-foreground truncate">
@@ -1829,8 +1778,13 @@ function PaymentPortalPage() {
                             </Button>
                           </div>
                           <p className="text-[11px] text-muted-foreground">
-                            Amount: <strong className="text-foreground font-bold">{currency === "INR" ? `₹${inrPayableAmount.toLocaleString()}` : `${meta.symbol}${finalPrice.toLocaleString()} (₹${inrPayableAmount.toLocaleString()})`}</strong>
+                            UPI Charge: <strong className="text-foreground font-bold">{currency === "INR" ? `₹${inrPayableAmount.toLocaleString("en-IN")}` : `₹${inrPayableAmount.toLocaleString("en-IN")} INR (${meta.symbol}${finalPrice.toLocaleString()} equiv.)`}</strong>
                           </p>
+                          {currency !== "INR" && (
+                            <p className="text-[10px] text-amber-600 dark:text-amber-400 leading-snug">
+                              UPI automatically settles in INR (₹{inrPayableAmount.toLocaleString("en-IN")}) because UPI does not convert {currency}.
+                            </p>
+                          )}
                         </div>
                       </div>
 

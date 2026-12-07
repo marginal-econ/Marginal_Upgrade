@@ -711,7 +711,7 @@ function ClassroomDetailView({
   return (
     <div className="min-h-screen bg-background text-foreground pb-16">
       {/* Sticky GCR Top Navigation */}
-      <div className="sticky top-0 z-40 bg-background/95 backdrop-blur-md border-b border-border">
+      <div className="sticky top-[49px] lg:top-14 z-20 bg-background/95 backdrop-blur-md border-b border-border">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between h-16">
             <div className="flex items-center gap-4">

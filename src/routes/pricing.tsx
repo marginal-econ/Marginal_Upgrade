@@ -74,20 +74,15 @@ function PricingPage() {
 
   const publicPaidPlans = useMemo(() => {
     const raw = pricingQuery.data?.plans ?? DEFAULT_PRICING_PLANS;
-    const preferredOrder = ["foundation", "scholar_plus", "pro", "mastery", "elite"];
+    const preferredOrder = ["foundation", "pro", "elite"];
     const entries: Array<[string, PricingTierConfig]> = [];
     for (const key of preferredOrder) {
-      const cfg = raw[key];
+      const cfg = raw[key] ?? (DEFAULT_PRICING_PLANS as any)[key];
       if (cfg && cfg.isPublic !== false) {
         entries.push([key, cfg]);
       }
     }
-    for (const [key, cfg] of Object.entries(raw)) {
-      if (!preferredOrder.includes(key) && cfg && cfg.isPublic !== false) {
-        entries.push([key, cfg]);
-      }
-    }
-    return entries;
+    return entries.slice(0, 3);
   }, [pricingQuery.data]);
 
   return (
@@ -215,7 +210,7 @@ function PricingPage() {
                 <span className="text-xs text-muted-foreground font-mono">Included with every account</span>
               </div>
               <h2 className="text-lg sm:text-xl font-bold text-foreground">
-                $0 / Forever Free Core Access
+                {format(0)} / Forever Free Core Access
               </h2>
               <p className="text-xs sm:text-sm text-muted-foreground">
                 Includes <strong>V10-Lite Essay Grader</strong> + <strong>Handwriting Vision OCR</strong>, <strong>220 Past Paper MCQs</strong> with instant scoring, <strong>Data Response Grader</strong>, Sample Essay Generator, and Cambridge Definitions &amp; Showcase.
@@ -235,10 +230,10 @@ function PricingPage() {
             </div>
           </div>
 
-          {/* Paid Plans Grid */}
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {/* Paid Plans Grid (Strictly 3 Tiers) */}
+          <div className="grid gap-5 md:grid-cols-3">
             {publicPaidPlans.map(([tierKey, plan]) => {
-              const priceUsd = billingCycle === "annual" ? plan.annualEquivalentMonthly : plan.monthlyPrice;
+              const priceInr = billingCycle === "annual" ? plan.annualEquivalentMonthly : plan.monthlyPrice;
               const isPopular = tierKey === "pro";
               return (
                 <Card
@@ -269,10 +264,15 @@ function PricingPage() {
                     <div className="space-y-1 border-y border-border/60 py-4">
                       <div className="flex items-baseline gap-1.5">
                         <span className="text-3xl font-extrabold tracking-tight text-foreground">
-                          {format(priceUsd)}
+                          {format(priceInr)}
                         </span>
                         <span className="text-xs text-muted-foreground">/ month</span>
                       </div>
+                      {currency !== "INR" && (
+                        <p className="text-[10.5px] font-mono text-muted-foreground">
+                          ₹{priceInr.toLocaleString("en-IN")} INR exact UPI billing
+                        </p>
+                      )}
                       {billingCycle === "annual" && (
                         <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
                           Billed {format(plan.annualPrice)} / year (Save {plan.savePct}%)

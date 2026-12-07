@@ -8,9 +8,35 @@ import { DEFAULT_PRICING_PLANS, type PlatformPricingPlans } from "./pricing-plan
 import { assignUserSubscriptionTier } from "./subscription.server";
 import type { PlanTier } from "./usage-limits";
 
+const CANONICAL_TIER_KEYS = ["foundation", "pro", "elite"] as const;
+
+function mergeInrThreeTierPlans(rawCustom: any): { plans: PlatformPricingPlans; isCustom: boolean } | null {
+  if (!rawCustom || typeof rawCustom !== "object") return null;
+  const merged: PlatformPricingPlans = { ...DEFAULT_PRICING_PLANS };
+  let appliedCustom = false;
+  for (const key of CANONICAL_TIER_KEYS) {
+    const val = rawCustom[key];
+    // Only apply stored custom entries that are explicitly denominated in INR
+    if (val && typeof val === "object" && (val as any).currency === "INR") {
+      const base = DEFAULT_PRICING_PLANS[key];
+      merged[key] = {
+        ...base,
+        ...(val as any),
+        currency: "INR",
+        restrictions: {
+          ...(base.restrictions || {}),
+          ...((val as any).restrictions || {}),
+        },
+      };
+      appliedCustom = true;
+    }
+  }
+  return appliedCustom ? { plans: merged, isCustom: true } : null;
+}
+
 /**
- * Public server function: retrieves the current active platform pricing plans.
- * Dynamic: reads custom prices set by Admin from site_settings (or defaults).
+ * Public server function: retrieves the current active platform pricing plans (strictly 3 INR tiers).
+ * Ignores legacy USD/5-tier configs in DB unless updated in INR currency.
  */
 export const getPlatformPricing = createServerFn({ method: "GET" }).handler(async () => {
   // 1. Primary: definitions table
@@ -23,26 +49,8 @@ export const getPlatformPricing = createServerFn({ method: "GET" }).handler(asyn
 
     if (defRow?.definition_text) {
       const customPlans = JSON.parse(defRow.definition_text);
-      if (customPlans && typeof customPlans === "object") {
-        const merged: PlatformPricingPlans = { ...DEFAULT_PRICING_PLANS };
-        for (const [key, val] of Object.entries(customPlans)) {
-          if (val && typeof val === "object") {
-            const base = (DEFAULT_PRICING_PLANS as any)[key] || {};
-            merged[key] = {
-              ...base,
-              ...(val as any),
-              restrictions: {
-                ...(base.restrictions || {}),
-                ...((val as any).restrictions || {}),
-              },
-            };
-          }
-        }
-        return {
-          plans: merged,
-          isCustom: true,
-        };
-      }
+      const result = mergeInrThreeTierPlans(customPlans);
+      if (result) return result;
     }
   } catch (err) {
     console.warn("Exception reading custom pricing from definitions:", err);
@@ -57,27 +65,8 @@ export const getPlatformPricing = createServerFn({ method: "GET" }).handler(asyn
       .maybeSingle();
 
     if (data?.value && typeof data.value === "object" && "pricing_plans" in data.value) {
-      const customPlans = (data.value as any).pricing_plans;
-      if (customPlans && typeof customPlans === "object") {
-        const merged: PlatformPricingPlans = { ...DEFAULT_PRICING_PLANS };
-        for (const [key, val] of Object.entries(customPlans)) {
-          if (val && typeof val === "object") {
-            const base = (DEFAULT_PRICING_PLANS as any)[key] || {};
-            merged[key] = {
-              ...base,
-              ...(val as any),
-              restrictions: {
-                ...(base.restrictions || {}),
-                ...((val as any).restrictions || {}),
-              },
-            };
-          }
-        }
-        return {
-          plans: merged,
-          isCustom: true,
-        };
-      }
+      const result = mergeInrThreeTierPlans((data.value as any).pricing_plans);
+      if (result) return result;
     }
   } catch (err) {
     console.warn("Exception in getPlatformPricing, using defaults:", err);
@@ -205,6 +194,7 @@ export const updatePlatformPricing = createServerFn({ method: "POST" })
     const updatedTier = {
       ...baseTier,
       id: tierKey,
+      currency: "INR" as const,
       name: data.name || baseTier.name,
       tagline: data.tagline || baseTier.tagline,
       monthlyPrice: data.monthlyPrice,

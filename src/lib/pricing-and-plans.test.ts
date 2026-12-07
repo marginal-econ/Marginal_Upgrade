@@ -1,4 +1,10 @@
 import { describe, it, expect } from "vitest";
+import {
+  DEFAULT_CURRENCY,
+  convertFromInr,
+  formatCurrencyFromInr,
+} from "./currency";
+import { DEFAULT_PRICING_PLANS } from "./pricing-plans";
 import { TIER_LIMITS, type PlanTier } from "./usage-limits";
 
 describe("Pricing Plans & Tier Specifications", () => {
@@ -14,8 +20,26 @@ describe("Pricing Plans & Tier Specifications", () => {
     expect(TIER_LIMITS.elite.liveExaminerCredits).toBe(22);
   });
 
-  it("educator plans structure aligns with $19/mo starting price", () => {
-    // $19 foundation, $35 scholar_plus, $59 pro, $99 mastery, $179 elite
+  it("exposes strictly 3 INR pricing tiers (₹299, ₹499, ₹599) and converts cleanly to USD", () => {
+    const keys = Object.keys(DEFAULT_PRICING_PLANS);
+    expect(keys).toEqual(["foundation", "pro", "elite"]);
+    expect(DEFAULT_PRICING_PLANS.foundation.monthlyPrice).toBe(299);
+    expect(DEFAULT_PRICING_PLANS.pro.monthlyPrice).toBe(499);
+    expect(DEFAULT_PRICING_PLANS.elite.monthlyPrice).toBe(599);
+
+    expect(DEFAULT_CURRENCY).toBe("INR");
+    expect(convertFromInr(299, "INR")).toBe(299);
+    expect(convertFromInr(499, "INR")).toBe(499);
+    expect(convertFromInr(599, "INR")).toBe(599);
+
+    expect(convertFromInr(299, "USD")).toBe(3.52);
+    expect(convertFromInr(499, "USD")).toBe(5.87);
+    expect(convertFromInr(599, "USD")).toBe(7.05);
+    expect(formatCurrencyFromInr(299, "INR")).toBe("₹299");
+    expect(formatCurrencyFromInr(299, "USD")).toBe("$3.52");
+  });
+
+  it("educator plans structure aligns with active paid tiers", () => {
     const tiers: PlanTier[] = ["foundation", "scholar_plus", "pro", "mastery", "elite"];
     tiers.forEach((tier) => {
       expect(TIER_LIMITS[tier]).toBeDefined();

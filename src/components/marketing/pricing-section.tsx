@@ -43,20 +43,15 @@ export function MarketingPricingSection({
 
   const publicPaidPlans = useMemo(() => {
     const raw = pricingQuery.data?.plans ?? DEFAULT_PRICING_PLANS;
-    const preferredOrder = ["foundation", "scholar_plus", "pro", "mastery", "elite"];
+    const preferredOrder = ["foundation", "pro", "elite"];
     const entries: Array<[string, PricingTierConfig]> = [];
     for (const key of preferredOrder) {
-      const cfg = raw[key];
+      const cfg = raw[key] ?? (DEFAULT_PRICING_PLANS as any)[key];
       if (cfg && cfg.isPublic !== false) {
         entries.push([key, cfg]);
       }
     }
-    for (const [key, cfg] of Object.entries(raw)) {
-      if (!preferredOrder.includes(key) && cfg && cfg.isPublic !== false) {
-        entries.push([key, cfg]);
-      }
-    }
-    return entries.slice(0, 6);
+    return entries.slice(0, 3);
   }, [pricingQuery.data]);
 
   return (
@@ -125,7 +120,7 @@ export function MarketingPricingSection({
                 <span className="text-xs font-mono text-muted-foreground">No credit card required</span>
               </div>
               <h3 className="text-lg sm:text-xl font-bold text-foreground">
-                $0 / Forever Free Core Access
+                {format(0)} / Forever Free Core Access
               </h3>
               <p className="text-xs sm:text-sm text-muted-foreground">
                 Includes <strong>V10-Lite Essay Grader</strong> + <strong>Handwriting Vision OCR</strong>, <strong>220 Past Paper MCQs</strong> with auto-save resume, <strong>Data Response Studio</strong>, Sample Essay Generator, Definitions Hub &amp; Diagram Library.
@@ -146,10 +141,10 @@ export function MarketingPricingSection({
           </div>
         </Reveal>
 
-        {/* Marginal Pro Paid Plans Grid */}
-        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+        {/* Marginal Pro Paid Plans Grid (Strictly 3 Tiers) */}
+        <div className="grid gap-5 md:grid-cols-3">
           {publicPaidPlans.map(([tierKey, plan]) => {
-            const priceUsd =
+            const priceInr =
               billingCycle === "annual" ? plan.annualEquivalentMonthly : plan.monthlyPrice;
             const isPopular = tierKey === "pro";
 
@@ -182,10 +177,15 @@ export function MarketingPricingSection({
                   <div className="space-y-1 border-y border-border/60 py-4">
                     <div className="flex items-baseline gap-1.5">
                       <span className="text-3xl font-extrabold tracking-tight text-foreground">
-                        {format(priceUsd)}
+                        {format(priceInr)}
                       </span>
                       <span className="text-xs text-muted-foreground">/ month</span>
                     </div>
+                    {currency !== "INR" && (
+                      <p className="text-[10.5px] font-mono text-muted-foreground">
+                        ₹{priceInr.toLocaleString("en-IN")} INR equivalent for UPI
+                      </p>
+                    )}
                     {billingCycle === "annual" && (
                       <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
                         Billed {format(plan.annualPrice)} / year (Save {plan.savePct}%)

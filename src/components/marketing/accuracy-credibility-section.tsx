@@ -129,7 +129,7 @@ export function AccuracyCredibilitySection({ className }: { className?: string }
         <div className="mx-auto max-w-3xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 mb-3 shadow-2xs">
             <ShieldCheck className="size-3.5 text-emerald-500" />
-            <span>Empirical Cambridge 9708 Benchmark · 30 Real Exam Scripts</span>
+            <span>Empirical Cambridge 9708 Benchmark · 27 Real Cambridge ECR Scripts</span>
           </div>
 
           <h2 className="text-3xl font-black tracking-tight text-foreground sm:text-4xl lg:text-5xl">
