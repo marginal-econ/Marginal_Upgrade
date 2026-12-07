@@ -203,6 +203,23 @@ export function CommandPalette({
         },
       },
       {
+        id: "page-live-examiner",
+        title: "Live Examiner (Real-Time AI Coaching)",
+        subtitle: "Sentence-by-sentence Cambridge evaluation & live AO1/AO2/AO3 ledger as you write",
+        category: "pages",
+        categoryLabel: "Exam Practice",
+        icon: Sparkles,
+        iconBg: "bg-primary/10",
+        iconColor: "text-primary",
+        badge: "Pro · Live AI",
+        badgeTone: "border-primary/30 text-primary bg-primary/10",
+        keywords: ["live", "examiner", "real-time", "coaching", "typing", "ledger"],
+        onSelect: () => {
+          navigate({ to: "/live-examiner", search: {} as any });
+          onOpenChange(false);
+        },
+      },
+      {
         id: "page-grade",
         title: "Grade Essays (Strict AI Marking)",
         subtitle: "Submit 8-mark or 12-mark essays for official Cambridge 9708 AO marking & rubrics",
@@ -254,6 +271,40 @@ export function CommandPalette({
         },
       },
       {
+        id: "page-full-paper",
+        title: "Full Paper Simulator (Paper 2 + P1 / Paper 4 + P3)",
+        subtitle: "Sit a complete 90-mark Cambridge mock paper (Data Response + Essays + MCQ) for a final grade",
+        category: "pages",
+        categoryLabel: "Exam Practice",
+        icon: Layers,
+        iconBg: "bg-primary/10",
+        iconColor: "text-primary",
+        badge: "Pro · 90m Mock",
+        badgeTone: "border-primary/30 text-primary bg-primary/10",
+        keywords: ["full paper", "mock", "paper 2", "paper 4", "paper 1", "paper 3", "statement", "90 marks", "exam simulator"],
+        onSelect: () => {
+          navigate({ to: "/full-paper" });
+          onOpenChange(false);
+        },
+      },
+      {
+        id: "page-econgpt",
+        title: "Marginal Tutor (AI Economics Assistant)",
+        subtitle: "Specialized Economics AI tutor with live interactive graphs, examples & verified syllabus facts",
+        category: "pages",
+        categoryLabel: "Core Practice",
+        icon: MessageSquare,
+        iconBg: "bg-emerald-500/10",
+        iconColor: "text-emerald-500",
+        badge: "Pro · AI Tutor",
+        badgeTone: "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+        keywords: ["chat", "econgpt", "chatgpt", "tutor", "explain", "graph", "concept", "help", "ai"],
+        onSelect: () => {
+          navigate({ to: "/chat", search: {} as any });
+          onOpenChange(false);
+        },
+      },
+      {
         id: "page-definitions",
         title: "Definitions Hub",
         subtitle: "7,000+ Cambridge 9708 syllabus definitions, command words, and flashcard drills",
@@ -284,6 +335,40 @@ export function CommandPalette({
         keywords: ["diagrams", "curves", "micro", "macro", "ad-as", "ppc", "externality", "monopoly", "tariff"],
         onSelect: () => {
           navigate({ to: "/diagrams", search: {} as any });
+          onOpenChange(false);
+        },
+      },
+      {
+        id: "page-diagram-lab",
+        title: "Diagram CAD Library (Interactive)",
+        subtitle: "19 interactive Cambridge 9708 vector models with live sliders, surplus, DWL, profit & SVG export",
+        category: "pages",
+        categoryLabel: "Syllabus Hub",
+        icon: Sliders,
+        iconBg: "bg-emerald-500/10",
+        iconColor: "text-emerald-500",
+        badge: "Pro · Vector CAD",
+        badgeTone: "border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
+        keywords: ["cad", "diagram lab", "interactive", "sandbox", "graph", "curves", "tax", "monopoly", "lorenz", "phillips", "ppc"],
+        onSelect: () => {
+          navigate({ to: "/diagram-lab", search: {} as any });
+          onOpenChange(false);
+        },
+      },
+      {
+        id: "page-examples",
+        title: "Real-World Examples & Essay Integration Bank",
+        subtitle: "High-value Cambridge 9708 case studies with AO2 integration chains, A* sentences & AO3 evaluation pivots",
+        category: "pages",
+        categoryLabel: "Syllabus Hub",
+        icon: Globe2,
+        iconBg: "bg-amber-500/10",
+        iconColor: "text-amber-500",
+        badge: "Pro · AO2 & AO3",
+        badgeTone: "border-amber-500/30 text-amber-600 dark:text-amber-400 bg-amber-500/10",
+        keywords: ["examples", "real world", "case studies", "evidence", "integration", "ao2", "ao3", "essay", "sugar tax", "tariff", "inflation"],
+        onSelect: () => {
+          navigate({ to: "/examples", search: {} as any });
           onOpenChange(false);
         },
       },

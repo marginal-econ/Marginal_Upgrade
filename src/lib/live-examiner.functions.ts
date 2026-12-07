@@ -62,11 +62,20 @@ function assertAuthenticatedUserId(auth?: AuthContextLike | null): string {
  */
 async function assertLiveExaminerSessionAllowed(
   question: string,
-  auth?: AuthContextLike | null,
+  auth?: (AuthContextLike & { supabase?: any; claims?: any }) | null,
   tabId = "default",
   allowCreate = true,
 ) {
   const userId = assertAuthenticatedUserId(auth);
+  if (auth?.supabase) {
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess({
+      supabase: auth.supabase,
+      userId,
+      email: auth.email,
+      claims: auth.claims,
+    });
+  }
   const { claimOrRefreshLiveExaminerSession } = await import("./live-examiner/session-guard.server");
   return claimOrRefreshLiveExaminerSession({
     userId,
@@ -2037,6 +2046,8 @@ export const auditLiveExaminerDiagram = createServerFn({ method: "POST" })
   .inputValidator((input: unknown) => AuditDiagramInput.parse(input))
   .handler(async ({ data, context }): Promise<LiveDiagramAudit> => {
     assertAuthenticatedUserId(context);
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context);
     const { callLiveExaminerNvidia } = await import("./live-examiner/nvidia-engine.server");
     const { extractFirstJsonObject } = await import("./examiner/json");
 

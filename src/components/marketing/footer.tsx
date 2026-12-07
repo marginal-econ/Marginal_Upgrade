@@ -13,6 +13,7 @@ import { useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } fr
 
 const PRODUCT_LINKS = [
   { label: "Marginalite (IGCSE Economics 0455) ↗", href: "https://lite.marginal-econ.com/", external: true },
+  { label: "Pricing & Marginal Pro", href: "/pricing" },
   { label: "Watch it mark", href: "/#try" },
   { label: "What you get back", href: "/#result" },
   { label: "What's inside", href: "/#tools" },

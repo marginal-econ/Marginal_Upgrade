@@ -49,21 +49,22 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
     const { validateEconomicsSyllabus } = await import("./examiner/syllabus-guard.server");
     await validateEconomicsSyllabus(data.question, data.essayText);
 
-    // Unlimited essay grading active for all users — no artificial caps or limits
+    // Tier-aware quota & engine selection:
+    //   - Admin & Paid subscribers run V10-Frontier (9-channel max panel) within their monthly plan quota
+    //   - Free Community Edition runs V10-Lite (5-channel panel) with unlimited grading
     const { getUserSubscriptionDetails } = await import("./subscription.server");
     const sub = await getUserSubscriptionDetails(supabase, userId, (context as any).email, (context as any).claims);
     if (!sub.canGradeEssay) {
+      const { FREE_ESSAY_LIMIT_MESSAGE, TEACHER_FREE_ESSAY_LIMIT_MESSAGE } = await import("./usage-limits");
       if (sub.isTeacher && !sub.isPaid) {
-        const { TEACHER_FREE_ESSAY_LIMIT_MESSAGE } = await import("./usage-limits");
         throw new Error(TEACHER_FREE_ESSAY_LIMIT_MESSAGE);
       }
       if (!sub.isPaid) {
         throw new Error(FREE_ESSAY_LIMIT_MESSAGE);
-      } else {
-        throw new Error(
-          `Monthly essay quota reached (${sub.essaysLimit} essays on your ${sub.tierName} plan). Upgrade your plan or wait for the cycle reset.`
-        );
       }
+      throw new Error(
+        `Monthly essay quota reached (${sub.essaysLimit} essays on your ${sub.tierName} plan). Upgrade or contact support to add bonus essays.`,
+      );
     }
 
     // Optional daily cap reservation in database (if RPC installed)
@@ -133,10 +134,10 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
         ? `${preparedEssayText.trim()}\n\n${missingFromBody.join("\n\n")}`
         : preparedEssayText.trim();
 
-    // Production release currently routes all essay gradings to V10-Lite
-    // (V10-Frontier / Max models are saved locally on feat/v10-full-upgrade-saved, held back for later release).
-    const isLiteTier = true;
-    const pipelineTier: "lite" | "frontier" = "lite";
+    // Route Paid & Admin users to V10-Frontier (9-channel max panel); Free tier runs V10-Lite (5-channel panel)
+    const useFrontier = Boolean(sub.isAdmin || sub.isPaid);
+    const isLiteTier = !useFrontier;
+    const pipelineTier: "lite" | "frontier" = useFrontier ? "frontier" : "lite";
 
     let outcome;
     try {

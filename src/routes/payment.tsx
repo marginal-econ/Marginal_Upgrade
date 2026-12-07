@@ -1,4 +1,4 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, isRedirect, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
@@ -46,8 +46,9 @@ import {
 } from "@/lib/payment.functions";
 import { getPlatformPricing } from "@/lib/pricing.functions";
 import { DEFAULT_PRICING_PLANS } from "@/lib/pricing-plans";
+import { supabase } from "@/integrations/backend/client";
 import { getMe } from "@/lib/account.functions";
-import { PRO_PORTAL_URL, TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
+import { TIER_LIMITS, type PlanTier } from "@/lib/usage-limits";
 import { cn, copyTextToClipboard } from "@/lib/utils";
 import { useCurrency } from "@/hooks/use-currency";
 import { CurrencySelector } from "@/components/ui/currency-selector";
@@ -130,7 +131,39 @@ const SCHOOL_PLANS: Record<
 };
 
 export const Route = createFileRoute("/payment")({
+  ssr: false,
   validateSearch: (search: Record<string, unknown>) => searchSchema.parse(search),
+  beforeLoad: async ({ location }) => {
+    const fullRedirect =
+      typeof window !== "undefined"
+        ? window.location.pathname + window.location.search
+        : `${location.pathname}${location.searchStr || ""}`;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session?.user) {
+        return { user: sessionData.session.user };
+      }
+      const { data, error } = await Promise.race([
+        supabase.auth.getUser(),
+        new Promise<{ data: { user: null }; error: Error }>((resolve) =>
+          setTimeout(() => resolve({ data: { user: null }, error: new Error("Auth timeout") }), 4000),
+        ),
+      ]);
+      if (error || !data.user) {
+        throw redirect({
+          to: "/auth",
+          search: { redirect: fullRedirect },
+        });
+      }
+      return { user: data.user };
+    } catch (err) {
+      if (isRedirect(err)) throw err;
+      throw redirect({
+        to: "/auth",
+        search: { redirect: fullRedirect },
+      });
+    }
+  },
   head: () => ({
     meta: [
       { title: "Dedicated Payment Portal — Marginal Economics" },
@@ -248,9 +281,12 @@ function PaymentPortalPage() {
   const meQuery = useQuery({
     queryKey: ["me"],
     queryFn: () => fetchMe(),
+    staleTime: 0,
+    refetchOnMount: "always",
+    retry: false,
   });
 
-  // Prefill user details if already available
+  // Prefill user details and auto-sync active plan if Admin approves a pending UPI request
   useEffect(() => {
     if (meQuery.data) {
       if (!fullName && meQuery.data.fullName) {
@@ -261,6 +297,13 @@ function PaymentPortalPage() {
       }
     }
   }, [meQuery.data]);
+
+  useEffect(() => {
+    const polledTier = configQuery.data?.currentTier;
+    if (polledTier && polledTier !== "free" && meQuery.data && !meQuery.data.subscription?.isPaid) {
+      void queryClient.invalidateQueries({ queryKey: ["me"] });
+    }
+  }, [configQuery.data?.currentTier, meQuery.data, queryClient]);
 
   const isExplicitStudent =
     search.role === "student" ||
@@ -743,11 +786,18 @@ function PaymentPortalPage() {
               Please sign in to your Marginal account so your Cambridge subscription plan and evaluation credits are linked to your profile.
             </p>
           </div>
-          <Button asChild className="w-full font-bold shadow-md">
-            <Link to="/auth" search={{ redirect: currentUrl }}>
-              Sign In to Continue <ArrowRight className="ml-1.5 size-4" />
-            </Link>
-          </Button>
+          <div className="flex flex-col gap-2">
+            <Button asChild className="w-full font-bold shadow-md">
+              <Link to="/auth" search={{ redirect: currentUrl }}>
+                Sign In to Continue <ArrowRight className="ml-1.5 size-4" />
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="w-full font-semibold text-xs">
+              <Link to="/auth" search={{ redirect: currentUrl, tab: "signup" } as any}>
+                Create Free Account &amp; Pay
+              </Link>
+            </Button>
+          </div>
         </Card>
       </div>
     );
@@ -835,17 +885,20 @@ function PaymentPortalPage() {
                   </div>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Essays Remaining: <strong className="text-foreground">{meQuery.data?.subscription?.essaysLimit === 9999 ? "Unlimited" : `${meQuery.data?.subscription?.essaysRemaining} / ${meQuery.data?.subscription?.essaysLimit}`}</strong> · Evaluation Credits: <strong className="text-foreground">{meQuery.data?.subscription?.liveExaminerCredits}</strong>
-                    {meQuery.data?.subscription?.expiresAt && (
-                      <> · Valid until <strong className="text-foreground">{new Date(meQuery.data.subscription.expiresAt).toLocaleDateString()}</strong></>
+                    {(meQuery.data?.subscription as any)?.expiresAt && (
+                      <> · Valid until <strong className="text-foreground">{new Date((meQuery.data?.subscription as any).expiresAt).toLocaleDateString()}</strong></>
                     )}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <Button asChild size="sm" className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold">
-                  <a href={`${PRO_PORTAL_URL}/dashboard`}>
-                    Open Marginal Pro <ArrowRight className="ml-1 size-3.5" />
-                  </a>
+                  <Link to="/full-paper">
+                    Open Full Paper Simulator <ArrowRight className="ml-1 size-3.5" />
+                  </Link>
+                </Button>
+                <Button asChild variant="outline" size="sm" className="h-8 text-xs">
+                  <Link to="/dashboard">Dashboard</Link>
                 </Button>
                 <Button asChild variant="outline" size="sm" className="h-8 text-xs">
                   <Link to="/grade">Essay Grader</Link>
@@ -1135,22 +1188,45 @@ function PaymentPortalPage() {
                     );
                   })
                 ) : (
-                  (["foundation", "scholar_plus", "pro", "mastery", "elite"] as PlanTier[]).map((tierKey) => {
-                    const pPlan = activePlans[tierKey] ?? DEFAULT_PRICING_PLANS[tierKey];
+                  (() => {
+                    const preferredOrder = [
+                      "foundation",
+                      "scholar_plus",
+                      "pro",
+                      "mastery",
+                      "elite",
+                      "revision_sprint",
+                      "institutional_scholar",
+                    ];
+                    const orderedKeys = [
+                      ...preferredOrder.filter((k) => k in activePlans || k in DEFAULT_PRICING_PLANS),
+                      ...Object.keys(activePlans).filter((k) => !preferredOrder.includes(k)),
+                    ];
+                    const visibleKeys = orderedKeys.filter((k) => {
+                      const cfg = activePlans[k] ?? (DEFAULT_PRICING_PLANS as any)[k];
+                      if (!cfg) return false;
+                      return cfg.isPublic !== false || k === selectedTier;
+                    });
+                    return visibleKeys;
+                  })().map((tierKey) => {
+                    const pPlan =
+                      activePlans[tierKey] ??
+                      (DEFAULT_PRICING_PLANS as any)[tierKey] ??
+                      DEFAULT_PRICING_PLANS.foundation;
                     const tPricing = {
                       monthly: pPlan.monthlyPrice,
                       annual: pPlan.annualPrice,
                       annualMonthlyEq: pPlan.annualEquivalentMonthly,
                       tagline: pPlan.tagline,
                     };
-                    const tLimits = TIER_LIMITS[tierKey];
+                    const tLimits = (TIER_LIMITS as any)[tierKey] ?? { name: pPlan.name };
                     const isSelected = selectedTier === tierKey;
                     const priceShow =
                       cycle === "annual" ? format(tPricing.annualMonthlyEq) : format(tPricing.monthly);
 
-                    let tierTitle: string = tLimits.name;
+                    let tierTitle: string = pPlan.name || tLimits.name;
                     let tierSubtitle = tPricing.tagline;
-                    let tierBadge: string | null = null;
+                    let tierBadge: string | null = pPlan.badge ?? null;
 
                     if (isTeacherMode) {
                       if (tierKey === "foundation") {

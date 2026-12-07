@@ -6636,6 +6636,7 @@ function PaymentApprovalsAdminPanel() {
       toast.success(res?.message || "Payment verified and approved!");
       queryClient.invalidateQueries({ queryKey: ["admin-upi-payments"] });
       queryClient.invalidateQueries({ queryKey: ["admin-overview"] });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
     },
     onError: (err: any) => toast.error(err?.message || "Approval failed."),
   });
@@ -6679,7 +6680,10 @@ function PaymentApprovalsAdminPanel() {
       return (
         r.utr.toLowerCase().includes(q) ||
         r.userEmail.toLowerCase().includes(q) ||
-        r.tier.toLowerCase().includes(q)
+        r.tier.toLowerCase().includes(q) ||
+        (r.fullName || "").toLowerCase().includes(q) ||
+        (r.school || "").toLowerCase().includes(q) ||
+        (r.phoneNumber || "").toLowerCase().includes(q)
       );
     }
     return true;
@@ -6894,8 +6898,17 @@ function PaymentApprovalsAdminPanel() {
                   </div>
 
                   <div className="flex items-center gap-3 text-[11px] text-muted-foreground flex-wrap">
+                    {req.fullName && (
+                      <span className="font-medium text-foreground">{req.fullName}</span>
+                    )}
+                    {req.school && <span>· {req.school}</span>}
+                    {req.phoneNumber && <span className="font-mono">· {req.phoneNumber}</span>}
+                    {req.location && <span>· {req.location}</span>}
+                    {req.billingCycle && (
+                      <span className="uppercase font-mono text-[10px]">· {req.billingCycle}</span>
+                    )}
                     <span>
-                      Submitted: {new Date(req.submittedAt).toLocaleDateString()} at{" "}
+                      · Submitted: {new Date(req.submittedAt).toLocaleDateString()} at{" "}
                       {new Date(req.submittedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                     </span>
                     {req.reviewedAt && (

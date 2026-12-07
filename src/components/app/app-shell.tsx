@@ -21,6 +21,7 @@ import {
   BookText,
   ChevronDown,
   ChevronRight,
+  Crown,
   Menu,
   GraduationCap,
   Flame,
@@ -263,13 +264,22 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
       { to: "/review", label: "Diagnostics & Review", icon: ClipboardCheck, badge: "Analytics" },
-      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "AI Grader" },
+      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "V10" },
+      { to: "/live-examiner", label: "Live Examiner", icon: Sparkles, badge: "Live AI", requiresPaid: true },
+      { to: "/chat", label: "Marginal Tutor", icon: MessageSquare, badge: "AI Tutor", requiresPaid: true },
       { to: "/mcq-live", label: "MCQ Past Papers", icon: ListChecks, badge: "P1 & P3" },
       {
         to: "/data-response",
         label: "Data Response Papers",
         icon: FileSpreadsheet,
         badge: "P2 & P4",
+      },
+      {
+        to: "/full-paper",
+        label: "Full Paper Simulator",
+        icon: Layers,
+        badge: "90m Mock",
+        requiresPaid: true,
       },
       { to: "/essay-generator", label: "Sample Essay Generator", icon: Wand2, badge: "AI Models" },
       {
@@ -295,6 +305,8 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/definitions", label: "Definitions Hub", icon: BookText },
       { to: "/diagrams", label: "Diagram Library", icon: LineChart },
+      { to: "/diagram-lab", label: "Diagram CAD Lab", icon: Sliders, badge: "Interactive", requiresPaid: true },
+      { to: "/examples", label: "Real-World Examples", icon: Globe2, badge: "AO2 & AO3", requiresPaid: true },
       { to: "/question-bank", label: "Question Bank", icon: BookMarked },
       { to: "/command-words", label: "Command Words", icon: Target },
       { to: "/showcase", label: "Exemplars Showcase", icon: Trophy },
@@ -320,13 +332,22 @@ const TEACHER_NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/dashboard", label: "Educator Dashboard", icon: LayoutDashboard },
       { to: "/review", label: "Diagnostics & Review", icon: ClipboardCheck, badge: "Analytics" },
-      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "AI Grader" },
+      { to: "/grade", label: "Grade Essays", icon: PenLine, badge: "V10" },
+      { to: "/live-examiner", label: "Live Examiner", icon: Sparkles, badge: "Live AI", requiresPaid: true },
+      { to: "/chat", label: "Marginal Tutor", icon: MessageSquare, badge: "AI Tutor", requiresPaid: true },
       { to: "/mcq-live", label: "MCQ Past Papers", icon: ListChecks, badge: "P1 & P3" },
       {
         to: "/data-response",
         label: "Data Response Papers",
         icon: FileSpreadsheet,
         badge: "P2 & P4",
+      },
+      {
+        to: "/full-paper",
+        label: "Full Paper Simulator",
+        icon: Layers,
+        badge: "90m Mock",
+        requiresPaid: true,
       },
       { to: "/essay-generator", label: "Sample Essay Generator", icon: Wand2, badge: "AI Models" },
       {
@@ -352,6 +373,8 @@ const TEACHER_NAV_GROUPS: NavGroup[] = [
     items: [
       { to: "/definitions", label: "Definitions Hub", icon: BookText },
       { to: "/diagrams", label: "Diagram Library", icon: LineChart },
+      { to: "/diagram-lab", label: "Diagram CAD Lab", icon: Sliders, badge: "Interactive", requiresPaid: true },
+      { to: "/examples", label: "Real-World Examples", icon: Globe2, badge: "AO2 & AO3", requiresPaid: true },
       { to: "/question-bank", label: "Question Bank", icon: BookMarked },
       { to: "/command-words", label: "Command Words", icon: Target },
       { to: "/showcase", label: "Exemplars Showcase", icon: Trophy },
@@ -382,12 +405,22 @@ function filterGroupForRole(
   // Experimental labs and features are confidential and visible strictly to administrators
   if (group.isExperimental && !isAdmin) return null;
 
-  const visibleItems = group.items.filter((item) => {
-    if (item.adminOnly && !isAdmin) return false;
-    if (item.staffOnly && role !== "teacher" && !isAdmin) return false;
-    if (item.requiresHigherTier && !isAdmin) return false;
-    return true;
-  });
+  const visibleItems = group.items
+    .filter((item) => {
+      if (item.adminOnly && !isAdmin) return false;
+      if (item.staffOnly && role !== "teacher" && !isAdmin) return false;
+      if (item.requiresHigherTier && !isAdmin) return false;
+      return true;
+    })
+    .map((item) => {
+      if (item.to === "/grade") {
+        return { ...item, badge: isPaid ? "V10-Frontier" : "Free · Lite" };
+      }
+      if (item.requiresPaid && !isPaid) {
+        return { ...item, badge: "Pro" };
+      }
+      return item;
+    });
 
   if (visibleItems.length === 0) return null;
   return { ...group, items: visibleItems };
@@ -569,12 +602,13 @@ export function AppShell({
   };
 
   const visibleGroups = useMemo(() => {
-    if (isTeacherUser && role !== "admin" && !subscription?.isAdmin) {
-      return TEACHER_NAV_GROUPS;
-    }
-    return NAV_GROUPS.map((g) => filterGroupForRole(g, role, subscription)).filter(
-      (g): g is NavGroup => g !== null,
-    );
+    const baseGroups =
+      isTeacherUser && role !== "admin" && !subscription?.isAdmin
+        ? TEACHER_NAV_GROUPS
+        : NAV_GROUPS;
+    return baseGroups
+      .map((g) => filterGroupForRole(g, role, subscription))
+      .filter((g): g is NavGroup => g !== null);
   }, [role, subscription, isTeacherUser]);
 
   const classroomLabel = role === "student" ? "Classroom" : "Classes";
@@ -974,6 +1008,57 @@ export function AppShell({
               }
             />
 
+            {/* Plan / Upgrade Quick Card */}
+            {!sidebarCollapsed ? (
+              isPaidUser ? (
+                <Link
+                  to="/pricing"
+                  className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-2 text-[11px] transition-colors hover:bg-emerald-500/15"
+                  title="Manage your Marginal Pro subscription"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-emerald-700 dark:text-emerald-300 truncate flex items-center gap-1">
+                      <Crown className="size-3 shrink-0" />
+                      <span className="truncate">{subscription?.tierName ?? "Marginal Pro"}</span>
+                    </p>
+                    <p className="text-[10px] text-muted-foreground font-mono truncate">
+                      {isUserAdmin || subscription?.essaysLimit === 9999
+                        ? "V10-Frontier · Unlimited"
+                        : `${subscription?.essaysRemaining ?? 0}/${subscription?.essaysLimit ?? 0} essays left`}
+                    </p>
+                  </div>
+                  <ArrowRight className="size-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                </Link>
+              ) : (
+                <Link
+                  to="/payment"
+                  search={{ tier: "pro", cycle: "monthly" }}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-primary/35 bg-gradient-to-r from-primary/15 via-primary/10 to-purple-500/10 px-2.5 py-2 text-[11px] transition-all hover:border-primary/60 hover:shadow-xs"
+                  title="Upgrade to Marginal Pro via UPI or Voucher"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-foreground truncate flex items-center gap-1">
+                      <Crown className="size-3 text-primary shrink-0" />
+                      <span>Upgrade to Pro</span>
+                    </p>
+                    <p className="text-[10px] text-muted-foreground truncate">
+                      Full Mock, Live AI &amp; V10-Frontier
+                    </p>
+                  </div>
+                  <ArrowRight className="size-3.5 text-primary shrink-0" />
+                </Link>
+              )
+            ) : (
+              <Link
+                to={isPaidUser ? "/pricing" : "/payment"}
+                search={isPaidUser ? undefined : { tier: "pro", cycle: "monthly" }}
+                className="flex items-center justify-center rounded-xl p-2 text-primary hover:bg-primary/10 transition-colors"
+                title={isPaidUser ? `Active Plan: ${subscription?.tierName}` : "Upgrade to Marginal Pro"}
+              >
+                <Crown className={cn("size-4", isPaidUser ? "text-emerald-500" : "text-primary")} />
+              </Link>
+            )}
+
             {/* Unified Profile & Settings Dropdown */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -1035,6 +1120,12 @@ export function AppShell({
                   <Link to="/settings" className="flex items-center gap-2 cursor-pointer text-xs">
                     <Settings className="size-3.5 text-muted-foreground" />
                     <span>Profile & Settings</span>
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/pricing" className="flex items-center gap-2 cursor-pointer text-xs">
+                    <CreditCard className="size-3.5 text-primary" />
+                    <span>{isPaidUser ? "Plan & Billing" : "Upgrade to Pro"}</span>
                   </Link>
                 </DropdownMenuItem>
 
@@ -1972,6 +2063,28 @@ export function AppShell({
 
             {/* Right: Clean, Uncrowded Action Toolbar */}
             <div className="flex items-center gap-2 xl:gap-2.5 shrink-0 ml-auto">
+              {/* Pro Status / Upgrade Pill */}
+              {isPaidUser ? (
+                <Link
+                  to="/pricing"
+                  className="hidden sm:inline-flex items-center gap-1.5 h-8 rounded-lg border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/15 px-2.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 transition-all shrink-0"
+                  title={`Active Plan: ${subscription?.tierName ?? "Marginal Pro"}`}
+                >
+                  <Crown className="size-3.5 text-emerald-500 shrink-0" />
+                  <span className="hidden xl:inline">{isUserAdmin ? "Admin · Pro" : "Pro Active"}</span>
+                </Link>
+              ) : (
+                <Link
+                  to="/payment"
+                  search={{ tier: "pro", cycle: "monthly" }}
+                  className="hidden sm:inline-flex items-center gap-1.5 h-8 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 px-2.5 text-[11px] font-bold text-primary transition-all shrink-0 shadow-2xs"
+                  title="Unlock Marginal Pro: Full Paper Simulator, Live Examiner, Chatbot & V10-Frontier"
+                >
+                  <Crown className="size-3.5 shrink-0" />
+                  <span>Upgrade Pro</span>
+                </Link>
+              )}
+
               {/* Search / Command Trigger */}
               <button
                 type="button"
@@ -2109,6 +2222,16 @@ export function AppShell({
                     >
                       <Settings className="size-3.5 text-muted-foreground" />
                       <span>Profile &amp; Settings</span>
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild className="p-0 mb-0.5">
+                    <Link
+                      to={isPaidUser ? "/pricing" : "/payment"}
+                      search={isPaidUser ? undefined : { tier: "pro", cycle: "monthly" }}
+                      className="flex items-center gap-2.5 px-2.5 py-2 text-xs rounded-lg cursor-pointer hover:bg-primary/10 text-primary font-semibold"
+                    >
+                      <Crown className="size-3.5 text-primary" />
+                      <span>{isPaidUser ? "Plan & Billing" : "Upgrade to Marginal Pro"}</span>
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem

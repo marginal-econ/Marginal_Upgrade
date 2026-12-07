@@ -9,10 +9,12 @@ import {
   Check,
   ChevronDown,
   Copy,
+  Crown,
   ExternalLink,
   Flame,
   Gift,
   GraduationCap,
+  Layers,
   LineChart,
   ListChecks,
   Mail,
@@ -26,6 +28,7 @@ import {
   Send,
   Share2,
   ShieldCheck,
+  Sliders,
   Sparkles,
   Target,
   TrendingUp,
@@ -78,6 +81,7 @@ import { AiComparisonSection } from "@/components/marketing/ai-comparison-sectio
 import { AccuracyCredibilitySection } from "@/components/marketing/accuracy-credibility-section";
 import { McqShowcaseSection } from "@/components/marketing/mcq-showcase-section";
 import { TeachersSection } from "@/components/marketing/teachers-section";
+import { MarketingPricingSection } from "@/components/marketing/pricing-section";
 import { CosmicAtmosphere } from "@/components/marketing/cosmic-atmosphere";
 import { CommunityPartnerBanner } from "@/components/marketing/community-partner-banner";
 import { captureReferralCode } from "@/lib/waitlist-client";
@@ -268,8 +272,40 @@ const TOOLS = [
     tile: "bg-ao2",
     badge: "Full Audit",
     title: "Dual-Pass Essay Grader",
-    body: "Line-by-line mark scheme matching across AO1, AO2, and AO3 with dual-pass bias correction and rewrite plans.",
+    body: "Line-by-line mark scheme matching across AO1, AO2, and AO3 with V10-Lite free grading and V10-Frontier 9-channel Pro grading.",
     href: "/grade",
+  },
+  {
+    icon: Layers,
+    tile: "bg-primary",
+    badge: "Marginal Pro",
+    title: "Full Paper Simulator (90 Marks)",
+    body: "Sit timed AS Paper 1+2 or A Level Paper 3+4 mock papers with official PDF inserts, 30-MCQ bubble sheets, and predicted Cambridge grades.",
+    href: "/full-paper",
+  },
+  {
+    icon: Sparkles,
+    tile: "bg-indigo-600",
+    badge: "Marginal Pro",
+    title: "Live Examiner AI Coach",
+    body: "Real-time paragraph-by-paragraph Cambridge 9708 coaching, rubric checklists, diagram verification, and mark-maximizing rewrites.",
+    href: "/live-examiner",
+  },
+  {
+    icon: MessageCircle,
+    tile: "bg-emerald-600",
+    badge: "Marginal Pro",
+    title: "Marginal Tutor Chatbot",
+    body: "Syllabus-grounded 9708 Economics tutor with interactive curve diagrams, active recall quizzes, and real-world evaluation examples.",
+    href: "/chat",
+  },
+  {
+    icon: Sliders,
+    tile: "bg-violet-600",
+    badge: "Marginal Pro",
+    title: "Interactive Diagram CAD Lab",
+    body: "19 interactive Cambridge 9708 vector models with live curve-shift sliders, surplus shading, DWL metrics, and SVG export.",
+    href: "/diagram-lab",
   },
   {
     icon: ListChecks,
@@ -671,6 +707,17 @@ function Index() {
                   asChild
                   variant="outline"
                   size="lg"
+                  className="h-12 px-5 text-sm font-bold border-2 border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary gap-2 shadow-xs cursor-pointer w-full sm:w-auto inline-flex items-center justify-center"
+                >
+                  <a href="#pricing">
+                    <Crown className="size-4 shrink-0" />
+                    <span>Marginal Pro &amp; Pricing</span>
+                  </a>
+                </Button>
+                <Button
+                  asChild
+                  variant="outline"
+                  size="lg"
                   className="h-12 px-5 text-sm font-semibold border-2 hover:bg-muted gap-2 shadow-xs cursor-pointer w-full sm:w-auto inline-flex items-center justify-center"
                 >
                   <Link to="/mcq-live">
@@ -762,7 +809,7 @@ function Index() {
             <SectionHeading
               eyebrow="Cambridge 9708 Capabilities"
               title="What Marginal Provides"
-              lead="Eleven specialized features engineered exclusively for Cambridge AS & A Level Economics (9708)."
+              lead="Specialized Free & Marginal Pro workspaces engineered exclusively for Cambridge AS & A Level Economics (9708)."
             />
           </Reveal>
 
@@ -853,6 +900,9 @@ function Index() {
 
       {/* ── 5. Cambridge Teachers & Department Workspace ──────────────────────── */}
       <TeachersSection />
+
+      {/* ── 6. Free Core & Marginal Pro Pricing ────────────────────────────── */}
+      <MarketingPricingSection isAuthenticated={isAuthenticated} />
 
       {/* ── FAQ ──────────────────────────────────────────────────────────── */}
       <section id="faq" className="relative border-b-[1.5px] border-ink bg-surface-raised scroll-mt-20 overflow-hidden">
@@ -2193,104 +2243,8 @@ function TrialHome({
           </div>
         </section>
 
-        {/* ── Pricing Overview ("Free. No catch.") ────────────────────── */}
-        <section id="pricing" className="border-t border-border py-16 md:py-24 scroll-mt-14">
-          <div className="mx-auto max-w-4xl px-4 md:px-6">
-            <div className="text-center md:text-left mb-8">
-              <h2 className="font-serif text-3xl sm:text-4xl font-normal tracking-tight text-foreground">
-                Free. <mark className="hl">No catch.</mark>
-              </h2>
-              <p className="mt-2 text-sm text-muted-foreground">
-                Everything required for Cambridge International AS &amp; A Level Economics preparation is available without a subscription.
-              </p>
-            </div>
-
-            {/* Single Unified Divided Card (PaperGrinder style) */}
-            <div className="rounded-xs border border-border bg-card shadow-hard divide-y divide-border overflow-hidden">
-              {/* Free Tier Row */}
-              <div className="p-6 md:p-8 space-y-4">
-                <div className="flex items-center justify-between">
-                  <span className="font-mono text-xs uppercase font-bold text-foreground tracking-wider">
-                    FREE TIER
-                  </span>
-                  <span className="font-serif text-xl font-bold text-foreground">$0 · Free forever</span>
-                </div>
-
-                <div className="grid sm:grid-cols-3 gap-3 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <Check className="size-4 text-emerald-600 shrink-0" />
-                    <span>All Past Papers (1, 2, 3 &amp; 4)</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Check className="size-4 text-emerald-600 shrink-0" />
-                    <span>Official 9708 Mark Schemes</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Check className="size-4 text-emerald-600 shrink-0" />
-                    <span>Timed MCQ Past Paper Drills</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Check className="size-4 text-emerald-600 shrink-0" />
-                    <span>Handwritten Photo OCR</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Check className="size-4 text-emerald-600 shrink-0" />
-                    <span>Instant AI Essay Grading</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Check className="size-4 text-emerald-600 shrink-0" />
-                    <span>Cambridge Definition Vault</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Pro Tier Row */}
-              <div className="p-6 md:p-8 bg-muted/20 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <span className="font-mono text-xs uppercase font-bold text-primary tracking-wider">
-                      PRO TIER
-                    </span>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      For intensive candidate revision, unlimited evaluations &amp; teacher cohorts.
-                    </p>
-                  </div>
-                  <div className="text-right">
-                    <span className="font-serif text-xl font-bold text-foreground">Unlimited</span>
-                    <span className="text-[11px] font-mono text-muted-foreground block">All Insights Unlocked</span>
-                  </div>
-                </div>
-
-                <div className="grid sm:grid-cols-2 gap-3 text-xs text-muted-foreground">
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="size-4 text-primary shrink-0" />
-                    <span>Unlimited AI Essay Evaluations &amp; Rewrite Plans</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="size-4 text-primary shrink-0" />
-                    <span>Line-by-line AO1, AO2, AO3 Clause Audits</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="size-4 text-primary shrink-0" />
-                    <span>Projected Cambridge Grade Radar &amp; Weak Topics</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Sparkles className="size-4 text-primary shrink-0" />
-                    <span>Multiplayer Quiz Arena &amp; Teacher Cohort Sync</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between text-xs text-muted-foreground">
-              <span>No credit card required to start practicing.</span>
-              <Link to="/pricing" className="font-semibold text-primary hover:underline inline-flex items-center gap-1">
-                <span>View complete plan comparison</span>
-                <span>→</span>
-              </Link>
-            </div>
-          </div>
-        </section>
+        {/* ── Pricing Overview (Free Core + Marginal Pro) ─────────────── */}
+        <MarketingPricingSection isAuthenticated={isAuthenticated} />
 
         {/* ── Syllabus Index & Paper Directory ("Pick your paper") ──────── */}
         <section id="subjects" className="border-t border-border py-16 md:py-24 scroll-mt-14">

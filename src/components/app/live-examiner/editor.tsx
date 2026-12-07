@@ -36,6 +36,7 @@ export type LiveExaminerEditorProps = {
   onDismiss?: (id: string) => void;
   showAo?: boolean;
   showIssues?: boolean;
+  activeAoFilter?: "AO1" | "AO2" | "AO3" | null;
   placeholder?: string;
   className?: string;
   focusedIssueId?: string | null;

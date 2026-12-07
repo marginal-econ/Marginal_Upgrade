@@ -23,6 +23,7 @@ const NAV_SECTIONS: ReadonlyArray<NavSection> = [
   { id: "mcqs", label: "MCQs & Arena" },
   { id: "why-marginal", label: "vs AI" },
   { id: "teachers-section", label: "Teachers" },
+  { id: "pricing", label: "Pricing" },
   { id: "faq", label: "FAQ" },
 ];
 

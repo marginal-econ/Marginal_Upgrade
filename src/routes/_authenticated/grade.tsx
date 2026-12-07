@@ -55,6 +55,7 @@ import { ChainedChamber } from "@/components/app/chained-chamber";
 import {
   CompactProgressBar,
   GradingProgress,
+  V10_FRONTIER_GRADING_STAGES,
   V10_LITE_GRADING_STAGES,
   type ProgressStage,
 } from "@/components/app/grading-progress";
@@ -279,6 +280,7 @@ function GradePage() {
   const isAdmin = meQuery.data?.isAdmin ?? false;
   const isTeacher = meQuery.data?.role === "teacher" || Boolean((sub as any)?.isTeacher);
   const isTeacherUnpaid = isTeacher && !sub?.isPaid && !isAdmin;
+  const hasProEngine = Boolean(isAdmin || sub?.isPaid);
   const isLimitReached = false;
 
   const DRAFT_STORAGE_KEY = "marginal_essay_draft_v2";
@@ -558,7 +560,7 @@ function GradePage() {
   // Optional and on by default; turning it off skips the check entirely
   // instead of forcing that extra round trip before marking can start.
   const [spellCheckEnabled, setSpellCheckEnabled] = useState(true);
-  const [result, setResult] = useState<{ grading: Grading; essayId: string | null } | null>(null);
+  const [result, setResult] = useState<{ grading: Grading; essayId: string | null; question: string } | null>(null);
 
   // A student can reference more than one diagram in the same essay (e.g. a
   // supply/demand diagram AND a PPC diagram) — each attached diagram becomes
@@ -606,10 +608,6 @@ function GradePage() {
     el.style.height = `${Math.max(520, el.scrollHeight)}px`;
   }, []);
 
-  useEffect(() => {
-    adjustTextareaHeight();
-  }, [essayText, essayFont, adjustTextareaHeight]);
-
   // Auto-resize question textarea smoothly without layout jitter
   const adjustQuestionHeight = useCallback(() => {
     const el = questionInputRef.current;
@@ -617,10 +615,6 @@ function GradePage() {
     el.style.height = "auto";
     el.style.height = `${Math.max(48, el.scrollHeight)}px`;
   }, []);
-
-  useEffect(() => {
-    adjustQuestionHeight();
-  }, [question, adjustQuestionHeight]);
 
   const [previewDiagram, setPreviewDiagram] = useState<DiagramEntry | null>(null);
 
@@ -1095,12 +1089,18 @@ function GradePage() {
       );
       const diagramRef = cappedAttachedTags.length > 0 ? cappedAttachedTags.join("\n\n") : undefined;
 
+      const reuseEssayId =
+        result?.essayId && result.question.trim() === question.trim()
+          ? result.essayId
+          : undefined;
+
       return grade({
         data: {
           question,
           essayText: cleanEssay,
           maxMark: effectiveMaxMark,
           essayType: effectiveCategory,
+          essayId: reuseEssayId,
           auditPass,
           diagramReference: diagramRef,
           markSchemeImageDataUrls:
@@ -1109,9 +1109,12 @@ function GradePage() {
       });
     },
     onSuccess: (data) => {
-      setResult({ grading: data.grading as Grading, essayId: data.essayId });
+      setResult({ grading: data.grading as Grading, essayId: data.essayId, question: question.trim() });
       setIsEditingAfterGrade(false);
       queryClient.invalidateQueries({ queryKey: ["essays"] });
+      if (data.essayId) {
+        queryClient.invalidateQueries({ queryKey: ["essay", data.essayId] });
+      }
       queryClient.invalidateQueries({ queryKey: ["review-essays"] });
       queryClient.invalidateQueries({ queryKey: ["review-panel"] });
       queryClient.invalidateQueries({ queryKey: ["progress"] });
@@ -1124,11 +1127,48 @@ function GradePage() {
       }, 150);
     },
     onError: (error: Error) => {
-      toast.error(error.message, {
+      toast.error(error?.message || "Grading failed. Please try again.", {
         duration: 5000,
       });
     },
   });
+
+  // Re-measure essay & question textareas whenever content, font, or editor visibility changes
+  // (e.g. clicking "Edit & Re-Grade" or returning from a pending/failed grading pass remounts both textareas).
+  useEffect(() => {
+    if (mutation.isPending || (result && !isEditingAfterGrade)) return;
+    adjustTextareaHeight();
+    const rafId = window.requestAnimationFrame(() => {
+      adjustTextareaHeight();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [essayText, essayFont, isEditingAfterGrade, result, mutation.isPending, adjustTextareaHeight]);
+
+  useEffect(() => {
+    if (mutation.isPending || (result && !isEditingAfterGrade)) return;
+    adjustQuestionHeight();
+    const rafId = window.requestAnimationFrame(() => {
+      adjustQuestionHeight();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [question, isEditingAfterGrade, result, mutation.isPending, adjustQuestionHeight]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleResize = () => {
+      adjustTextareaHeight();
+      adjustQuestionHeight();
+    };
+    window.addEventListener("resize", handleResize);
+    let cancelled = false;
+    document.fonts?.ready?.then(() => {
+      if (!cancelled) handleResize();
+    });
+    return () => {
+      cancelled = true;
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [adjustTextareaHeight, adjustQuestionHeight]);
 
   useEffect(() => {
     if (resultRef.current && (mutation.isPending || result)) {
@@ -1176,6 +1216,17 @@ function GradePage() {
     skipTariffCheck?: boolean;
     overrideCategory?: EssayCategory;
   }) {
+    if (mutation.isPending || checkMutation.isPending) return;
+    if (question.trim().length < 10) {
+      toast.error("Please enter the exam question (at least 10 characters) before grading.");
+      return;
+    }
+    const cleanEssayLen = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(essayText)).trim().length;
+    if (words < 20 || cleanEssayLen < 40) {
+      toast.error("Your essay must be at least 20 words (40+ characters) before grading.");
+      return;
+    }
+
     const effectiveCategory = options?.overrideCategory ?? essayCategory;
 
     // 1. Tariff mismatch guard: catch accidental 8m-in-12m / 12m-in-8m / 20m-in-12m before grading!
@@ -1350,6 +1401,20 @@ function GradePage() {
             <span className="text-xs text-muted-foreground font-mono">
               · {words} words
             </span>
+            {hasProEngine ? (
+              <Badge className="hidden sm:inline-flex bg-primary/15 text-primary border-primary/30 text-[10px] font-mono">
+                V10-Frontier · Pro
+              </Badge>
+            ) : (
+              <Link
+                to="/payment"
+                search={{ tier: "pro", cycle: "monthly" }}
+                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-muted hover:bg-primary/10 border border-border/80 hover:border-primary/40 px-2 py-0.5 text-[10px] font-mono text-muted-foreground hover:text-primary transition-colors"
+                title="Free V10-Lite active — upgrade for V10-Frontier 9-channel max grading"
+              >
+                Free V10-Lite · Upgrade to Frontier
+              </Link>
+            )}
           </div>
 
           {/* Center: Cambridge Tariff Selector */}
@@ -1462,8 +1527,10 @@ function GradePage() {
               <div className="max-w-3xl mx-auto py-12">
                 <GradingProgress
                   active
-                  stages={V10_LITE_GRADING_STAGES}
-                  totalMs={20_000}
+                  stages={hasProEngine ? V10_FRONTIER_GRADING_STAGES : V10_LITE_GRADING_STAGES}
+                  totalMs={hasProEngine ? 26_000 : 20_000}
+                  estimatedTimeLabel={hasProEngine ? "Est: ~22–32s" : "Est: ~18–22s"}
+                  engineBadgeLabel={hasProEngine ? "V10-Frontier 9-Channel Active" : "V10-Lite Panel Active"}
                 />
               </div>
             ) : (
@@ -1513,10 +1580,24 @@ function GradePage() {
                         </Button>
                         <Button
                           size="sm"
+                          disabled={
+                            mutation.isPending ||
+                            checkMutation.isPending ||
+                            question.trim().length < 10 ||
+                            words < 20
+                          }
                           onClick={() => handleMarkClick()}
                           className="text-xs font-semibold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 cursor-pointer"
                         >
-                          <RotateCcw className="size-3.5" /> Re-Grade
+                          {mutation.isPending ? (
+                            <>
+                              <Loader2 className="size-3.5 animate-spin" /> Grading...
+                            </>
+                          ) : (
+                            <>
+                              <RotateCcw className="size-3.5" /> Re-Grade
+                            </>
+                          )}
                         </Button>
                       </div>
                     </div>
@@ -2020,9 +2101,17 @@ function GradePage() {
                         paragraphBlocks={paragraphBlocks}
                         essayFont={essayFont}
                         onChangeEssayFont={setEssayFont}
-                        onEditScript={() => setIsEditingAfterGrade(true)}
+                        onEditScript={() => {
+                          setIsEditingAfterGrade(true);
+                          window.requestAnimationFrame(() => {
+                            adjustQuestionHeight();
+                            adjustTextareaHeight();
+                            document.getElementById("tour-essay")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          });
+                        }}
                         onOpenSavedThread={(id) => navigate({ to: "/essay/$essayId", params: { essayId: id } })}
                         diagramMatches={inTextDiagrams.matches}
+                        attachedDiagrams={diagrams}
                         onInspectDiagram={(entry) => setPreviewDiagram(entry)}
                       />
                     ) : (
@@ -2052,7 +2141,7 @@ function GradePage() {
                           spellCheck={true}
                           rows={18}
                           className={cn(
-                            "block w-full resize-none border-0 bg-transparent p-0 focus:outline-none focus:ring-0 shadow-none text-foreground selection:bg-primary/25 overflow-hidden min-h-[520px] placeholder:text-muted-foreground/35 leading-[1.9]",
+                            "block w-full resize-none border-0 bg-transparent p-0 focus:outline-none focus:ring-0 shadow-none text-foreground selection:bg-primary/25 overflow-y-auto min-h-[520px] placeholder:text-muted-foreground/35 leading-[1.9]",
                             essayFont === "serif" ? "font-serif text-[18px] sm:text-[19px]" : "font-sans text-[17px] sm:text-[18px]",
                           )}
                           style={{

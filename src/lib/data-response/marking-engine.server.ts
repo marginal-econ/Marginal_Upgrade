@@ -801,34 +801,17 @@ ${studentAnswer}
   }
 }
 
-export async function gradeFullDataResponsePaper(params: {
+export function buildDataResponsePaperResult(params: {
   paper: DataResponsePaper;
-  answers: Record<string, string>; // questionId or questionNumber -> text
-  candidateName?: string;
-  userId?: string;
-}): Promise<DataResponseSubmissionResult> {
-  const { paper, answers, userId } = params;
-
-  const questionResults: Record<string, QuestionEvaluationResult> = {};
+  questionResults: Record<string, QuestionEvaluationResult>;
+}): DataResponseSubmissionResult {
+  const { paper, questionResults } = params;
   let totalAwarded = 0;
   let maxTotal = 0;
-  const priorSnippets: string[] = [];
 
   for (const question of paper.questions) {
     maxTotal += question.maxMark;
-    const studentText = (answers[question.number] ?? answers[question.id] ?? "").trim();
-    const result = await markDataResponseQuestion({
-      extract: paper.extract,
-      question,
-      studentAnswer: studentText,
-      priorAnswersSummary: priorSnippets.length > 0 ? priorSnippets.join("\n") : undefined,
-      userId,
-    });
-    questionResults[question.number] = result;
-    totalAwarded += result.awardedMark;
-    if (studentText.length > 0) {
-      priorSnippets.push(`${question.number}: ${studentText.slice(0, 180)} (awarded ${result.awardedMark}/${question.maxMark})`);
-    }
+    totalAwarded += questionResults[question.number]?.awardedMark ?? 0;
   }
 
   const percentage = maxTotal > 0 ? Math.round((totalAwarded / maxTotal) * 100) : 0;
@@ -868,4 +851,33 @@ export async function gradeFullDataResponsePaper(params: {
     questionResults,
     submittedAt: new Date().toISOString(),
   });
+}
+
+export async function gradeFullDataResponsePaper(params: {
+  paper: DataResponsePaper;
+  answers: Record<string, string>; // questionId or questionNumber -> text
+  candidateName?: string;
+  userId?: string;
+}): Promise<DataResponseSubmissionResult> {
+  const { paper, answers, userId } = params;
+
+  const questionResults: Record<string, QuestionEvaluationResult> = {};
+  const priorSnippets: string[] = [];
+
+  for (const question of paper.questions) {
+    const studentText = (answers[question.number] ?? answers[question.id] ?? "").trim();
+    const result = await markDataResponseQuestion({
+      extract: paper.extract,
+      question,
+      studentAnswer: studentText,
+      priorAnswersSummary: priorSnippets.length > 0 ? priorSnippets.join("\n") : undefined,
+      userId,
+    });
+    questionResults[question.number] = result;
+    if (studentText.length > 0) {
+      priorSnippets.push(`${question.number}: ${studentText.slice(0, 180)} (awarded ${result.awardedMark}/${question.maxMark})`);
+    }
+  }
+
+  return buildDataResponsePaperResult({ paper, questionResults });
 }

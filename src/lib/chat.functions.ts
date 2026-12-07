@@ -917,6 +917,8 @@ export const sendGroundedChatMessage = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => ChatInputSchema.parse(input))
   .handler(async ({ data, context }): Promise<GroundedChatReply> => {
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context);
     const started = Date.now();
     const { supabase, userId } = context;
 
@@ -1437,6 +1439,8 @@ export const evaluateChatQuizAnswer = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .validator((input: unknown) => GradeQuizAnswerInputSchema.parse(input))
   .handler(async ({ data, context }): Promise<GradedQuizAnswerResult> => {
+    const { requirePaidProAccess } = await import("./pro-guard.server");
+    await requirePaidProAccess(context);
     const { userId } = context;
 
     // Fast 0ms path for pure MCQ letter picks when correctOption is already verified

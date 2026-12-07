@@ -151,9 +151,29 @@ function AuthPage() {
   const search = Route.useSearch();
   const fetchMe = useServerFn(getMe);
 
+  const navigateToRedirectPath = (redirectPath: string) => {
+    try {
+      const parsed = new URL(redirectPath, "https://marginal-econ.com");
+      const searchObj = Object.fromEntries(parsed.searchParams.entries());
+      navigate({
+        to: parsed.pathname as any,
+        search: Object.keys(searchObj).length > 0 ? (searchObj as any) : undefined,
+        replace: true,
+      });
+    } catch {
+      navigate({ to: "/dashboard", replace: true });
+    }
+  };
+
   const routeUserByRole = async () => {
-    if (search.redirect && search.redirect.startsWith("/") && search.redirect !== "/pricing" && search.redirect !== "/dashboard") {
-      navigate({ to: search.redirect, replace: true });
+    if (
+      search.redirect &&
+      search.redirect.startsWith("/") &&
+      !search.redirect.startsWith("//") &&
+      search.redirect !== "/pricing" &&
+      search.redirect !== "/dashboard"
+    ) {
+      navigateToRedirectPath(search.redirect);
       return;
     }
     try {
@@ -174,9 +194,13 @@ function AuthPage() {
   };
 
   const targetRedirect =
-    search.redirect && search.redirect.startsWith("/") && search.redirect !== "/pricing"
+    search.redirect &&
+    search.redirect.startsWith("/") &&
+    !search.redirect.startsWith("//") &&
+    search.redirect !== "/pricing"
       ? search.redirect
       : "/dashboard";
+  const isCheckoutRedirect = targetRedirect.startsWith("/payment");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [signUpConfirmPassword, setSignUpConfirmPassword] = useState("");
@@ -570,7 +594,7 @@ function AuthPage() {
         setStudentTab("signin");
       } else {
         toast.success("Account created! Welcome to Marginal.");
-        navigate({ to: targetRedirect, replace: true });
+        navigateToRedirectPath(targetRedirect);
       }
     } catch (err: any) {
       toast.error(err?.message || "Could not create account. Please try again.");
@@ -908,6 +932,13 @@ function AuthPage() {
                       Sign in to your account or create a new student workspace.
                     </p>
                   </div>
+
+                  {isCheckoutRedirect && (
+                    <div className="mb-4 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-2.5 text-xs text-foreground">
+                      <strong className="font-semibold text-primary">Sign in required before payment:</strong>{" "}
+                      Sign in or create an account to continue directly to checkout and link Marginal Pro to your profile.
+                    </div>
+                  )}
 
                   <Tabs value={studentTab} onValueChange={(val: any) => setStudentTab(val)}>
                     <TabsList className="grid w-full grid-cols-2 mb-5">

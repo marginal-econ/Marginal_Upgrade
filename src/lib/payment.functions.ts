@@ -403,7 +403,22 @@ export const activateSubscriptionTier = createServerFn({ method: "POST" })
         ? (data.tier as PlanTier)
         : "pro";
 
-    const planConfig = (DEFAULT_PRICING_PLANS as any)[mappedTier];
+    let livePlans: Record<string, any> = { ...DEFAULT_PRICING_PLANS };
+    try {
+      const { data: defRow } = await supabaseAdmin
+        .from("definitions")
+        .select("definition_text")
+        .eq("term", "__SYS_PRICING_PLANS__")
+        .maybeSingle();
+      if (defRow?.definition_text) {
+        const parsed = JSON.parse(defRow.definition_text);
+        if (parsed && typeof parsed === "object") {
+          livePlans = { ...livePlans, ...parsed };
+        }
+      }
+    } catch {}
+
+    const planConfig = livePlans[data.tier] ?? livePlans[mappedTier] ?? (DEFAULT_PRICING_PLANS as any)[mappedTier];
     const baseUsd =
       data.billingCycle === "annual"
         ? planConfig?.annualPrice ?? 590
@@ -558,6 +573,11 @@ export const listUpiPaymentRequests = createServerFn({ method: "GET" })
         id: row.id,
         userId: parsed.userId || "",
         userEmail: parsed.userEmail || "Student (" + (parsed.userId?.slice(0, 8) || "") + ")",
+        fullName: parsed.fullName || null,
+        phoneNumber: parsed.phoneNumber || null,
+        school: parsed.school || null,
+        location: parsed.location || null,
+        billingCycle: parsed.billingCycle || "monthly",
         tier: (parsed.tier || "foundation") as PlanTier,
         amount: parsed.amount || (parsed.tier === "foundation" ? 99 : parsed.tier === "scholar_plus" ? 199 : parsed.tier === "pro" ? 399 : parsed.tier === "mastery" ? 699 : 999),
         utr: parsed.utr || row.term.replace("__UPI_REQ_", ""),

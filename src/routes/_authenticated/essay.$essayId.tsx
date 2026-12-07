@@ -18,11 +18,11 @@ import {
   Sparkles,
   TrendingUp,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/app-shell";
-import { GradingProgress, V10_LITE_GRADING_STAGES } from "@/components/app/grading-progress";
+import { GradingProgress, V10_FRONTIER_GRADING_STAGES, V10_LITE_GRADING_STAGES } from "@/components/app/grading-progress";
 import { MarkBreakdown } from "@/components/app/mark-breakdown";
 import { DiagramCheckDialog } from "@/components/app/diagram-check-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -30,6 +30,9 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { getMe } from "@/lib/account.functions";
+import { extractDiagramReferences } from "@/lib/diagram-detection";
+import { questionRequiresDiagram } from "@/lib/examiner/writing-quality";
 import { getEssayThread, gradeEssaySubmission } from "@/lib/grading.functions";
 import type { Grading } from "@/lib/examiner/types";
 import { cn } from "@/lib/utils";
@@ -57,8 +60,16 @@ function EssayPage() {
   const { essayId } = Route.useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const fetchMe = useServerFn(getMe);
   const fetchThread = useServerFn(getEssayThread);
   const grade = useServerFn(gradeEssaySubmission);
+
+  const meQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: () => fetchMe(),
+    staleTime: 30_000,
+  });
+  const hasProEngine = Boolean(meQuery.data?.isAdmin || meQuery.data?.subscription?.isPaid);
 
   const thread = useQuery({
     queryKey: ["essay", essayId],
@@ -75,13 +86,24 @@ function EssayPage() {
   const activeIndex = selected ?? Math.max(versions.length - 1, 0);
   const active = versions[activeIndex];
   const maxMark = thread.data?.essay.max_mark ?? 12;
+  const lastSyncedVersionIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (active && !rewrite) setRewrite(active.essay_text);
-  }, [active, rewrite]);
+    if (active && lastSyncedVersionIdRef.current !== active.id) {
+      lastSyncedVersionIdRef.current = active.id;
+      setRewrite(active.essay_text);
+    }
+  }, [active]);
 
   function handleRewriteGrade(options?: { skipDiagramCheck?: boolean }) {
-    if (!options?.skipDiagramCheck) {
+    if (mutation.isPending) return;
+    if (rewrite.trim().length < 40) {
+      toast.error("Your essay must be at least 40 characters before grading.");
+      return;
+    }
+    const questionText = thread.data?.essay.question || "";
+    const hasAnyDiagram = extractDiagramReferences(rewrite).matches.length > 0;
+    if (!options?.skipDiagramCheck && questionRequiresDiagram(questionText) && !hasAnyDiagram) {
       setDiagramPromptOpen(true);
       return;
     }
@@ -344,7 +366,7 @@ function EssayPage() {
                   Cancel
                 </Button>
                 <Button
-                  disabled={mutation.isPending || rewrite.trim().length < 20}
+                  disabled={mutation.isPending || rewrite.trim().length < 40}
                   onClick={() => handleRewriteGrade()}
                   className="gap-1.5"
                 >
@@ -384,8 +406,10 @@ function EssayPage() {
               <div className="pt-3 border-t border-border/60">
                 <GradingProgress
                   active
-                  totalMs={20_000}
-                  stages={V10_LITE_GRADING_STAGES}
+                  totalMs={hasProEngine ? 26_000 : 20_000}
+                  stages={hasProEngine ? V10_FRONTIER_GRADING_STAGES : V10_LITE_GRADING_STAGES}
+                  estimatedTimeLabel={hasProEngine ? "Est: ~22–32s" : "Est: ~18–22s"}
+                  engineBadgeLabel={hasProEngine ? "V10-Frontier 9-Channel Active" : "V10-Lite Panel Active"}
                 />
               </div>
             )}
