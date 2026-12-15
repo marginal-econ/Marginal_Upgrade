@@ -381,20 +381,26 @@ export async function assignUserSubscriptionTier(
     });
 
     if (existing?.id) {
-      await db
+      const { error: updateErr } = await db
         .from("definitions")
         .update({
           definition_text: payload,
           updated_at: nowIso,
         })
         .eq("id", existing.id);
+      if (updateErr) {
+        throw new Error(`Failed to update subscription record: ${updateErr.message}`);
+      }
     } else {
-      await db.from("definitions").insert({
+      const { error: insertErr } = await db.from("definitions").insert({
         term: termKey,
         definition_text: payload,
         category: "user_subscription",
         source_label: "subscription_manager",
       });
+      if (insertErr) {
+        throw new Error(`Failed to create subscription record: ${insertErr.message}`);
+      }
     }
 
     // Store tier ONLY in admin-controlled app_metadata (never user-writable user_metadata)

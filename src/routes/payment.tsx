@@ -186,10 +186,30 @@ function normalizeToThreeTier(raw?: string): string {
   return "foundation";
 }
 
+const CHECKOUT_DRAFT_KEY = "marginal_checkout_draft_v1";
+
+function loadCheckoutDraft(): {
+  fullName?: string;
+  phone?: string;
+  location?: string;
+  school?: string;
+  utrNumber?: string;
+} {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.sessionStorage.getItem(CHECKOUT_DRAFT_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) || {};
+  } catch {
+    return {};
+  }
+}
+
 function PaymentPortalPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const initialDraft = useMemo(() => loadCheckoutDraft(), []);
 
   const [selectedTier, setSelectedTier] = useState<string>(
     normalizeToThreeTier(search.tier)
@@ -197,13 +217,26 @@ function PaymentPortalPage() {
   const [cycle, setCycle] = useState<"monthly" | "annual">(search.cycle || "monthly");
   const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "upi">("upi");
   const [isLockShaking, setIsLockShaking] = useState(false);
-  const [utrNumber, setUtrNumber] = useState("");
+  const [utrNumber, setUtrNumber] = useState(() => initialDraft.utrNumber || "");
   const [copiedUpi, setCopiedUpi] = useState(false);
-  const [phone, setPhone] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [location, setLocation] = useState("");
-  const [school, setSchool] = useState("");
+  const [phone, setPhone] = useState(() => initialDraft.phone || "");
+  const [fullName, setFullName] = useState(() => initialDraft.fullName || "");
+  const [location, setLocation] = useState(() => initialDraft.location || "");
+  const [school, setSchool] = useState(() => initialDraft.school || "");
   const [isProcessing, setIsProcessing] = useState(false);
+
+  // Persist customer & UTR draft across mobile app-switch reloads
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      window.sessionStorage.setItem(
+        CHECKOUT_DRAFT_KEY,
+        JSON.stringify({ fullName, phone, location, school, utrNumber }),
+      );
+    } catch {
+      /* ignore storage quota errors */
+    }
+  }, [fullName, phone, location, school, utrNumber]);
 
   const fetchConfig = useServerFn(getPaymentConfig);
   const configQuery = useQuery({
@@ -227,6 +260,7 @@ function PaymentPortalPage() {
               currentTier: "free" as const,
               tierDetails: TIER_LIMITS,
               pendingRequest: null,
+              rejectedRequest: null,
             };
           }
         }
@@ -240,6 +274,7 @@ function PaymentPortalPage() {
         currentTier: "free" as const,
         tierDetails: TIER_LIMITS,
         pendingRequest: null,
+        rejectedRequest: null,
       };
     },
     staleTime: 0,
@@ -279,11 +314,7 @@ function PaymentPortalPage() {
   const isExplicitStudent =
     search.role === "student" ||
     search.audience === "student" ||
-    search.audience === "students" ||
-    (["foundation", "scholar_plus", "pro", "mastery", "elite"].includes((search.tier || "").replace("-", "_")) &&
-      search.role !== "teacher" &&
-      search.audience !== "teachers" &&
-      search.audience !== "teacher");
+    search.audience === "students";
 
   const [userSelectedAudience, setUserSelectedAudience] = useState(false);
 
@@ -306,11 +337,11 @@ function PaymentPortalPage() {
   const isTeacherMode = planAudience === "teacher";
 
   useEffect(() => {
-    if (userSelectedAudience || isExplicitStudent) return;
+    if (userSelectedAudience || isExplicitStudent || isSchoolMode) return;
     if (search.role === "teacher" || search.audience === "teachers" || search.audience === "teacher") {
       setPlanAudience("teacher");
-    } else if (meQuery.data?.role === "teacher" && !search.tier) {
-      if (!isSchoolMode) setPlanAudience("teacher");
+    } else if (meQuery.data?.role === "teacher" && !search.tier?.startsWith("school")) {
+      setPlanAudience("teacher");
     }
   }, [search.role, search.audience, search.tier, meQuery.data?.role, isSchoolMode, userSelectedAudience, isExplicitStudent]);
 
@@ -682,7 +713,6 @@ function PaymentPortalPage() {
   };
 
   const handleUpiActivation = async () => {
-    if (!validateCustomerDetails()) return;
     if (!meQuery.data?.userId) {
       toast.error("Please sign in or create an account first so your subscription can be verified.", {
         action: {
@@ -703,11 +733,21 @@ function PaymentPortalPage() {
       return;
     }
 
-    const cleanUtr = utrNumber.trim().replace(/\s+/g, "");
-    if (!/^\d{12}$/.test(cleanUtr)) {
-      toast.error("Please enter the exact 12-digit numeric UPI reference number (UTR) from your receipt.");
+    const cleanUtr = utrNumber
+      .trim()
+      .replace(/^#/, "")
+      .replace(/[^A-Za-z0-9_-]/g, "")
+      .toUpperCase();
+    if (!/^[A-Z0-9_-]{8,40}$/.test(cleanUtr)) {
+      toast.error(
+        "Please enter the 12-digit UTR or UPI Transaction ID (8–40 characters) from your GPay / PhonePe / Paytm receipt.",
+      );
       return;
     }
+
+    const resolvedName = fullName.trim() || meQuery.data?.fullName || "";
+    const resolvedSchool = school.trim() || (meQuery.data as any)?.school || "";
+
     setIsProcessing(true);
     try {
       const res = await submitUpiMutation({
@@ -717,10 +757,10 @@ function PaymentPortalPage() {
           amount: Math.max(1, inrPayableAmount),
           utrReference: cleanUtr,
           couponCode: appliedCoupon?.code,
-          fullName: fullName.trim(),
-          phoneNumber: phone.trim(),
-          location: location.trim(),
-          school: school.trim(),
+          fullName: resolvedName || undefined,
+          phoneNumber: phone.trim() || undefined,
+          location: location.trim() || undefined,
+          school: resolvedSchool || undefined,
         },
       });
 
@@ -890,7 +930,7 @@ function PaymentPortalPage() {
             <div className="flex items-start gap-3">
               <Clock className="size-5 shrink-0 text-amber-500 mt-0.5 animate-pulse" />
               <div className="space-y-1">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <p className="font-bold text-amber-900 dark:text-amber-200 text-sm">
                     UPI Payment Under Admin Verification
                   </p>
@@ -899,7 +939,24 @@ function PaymentPortalPage() {
                   </Badge>
                 </div>
                 <p className="text-muted-foreground dark:text-amber-200/90 leading-relaxed">
-                  Your transaction reference (UTR: <code className="font-bold text-foreground font-mono">#{configQuery.data?.pendingRequest?.utr}</code>) for the <strong className="text-foreground capitalize">{configQuery.data?.pendingRequest?.tier}</strong> plan (₹{configQuery.data?.pendingRequest?.amount}) has been received. Our administrator is checking it against our bank statement. Your plan will activate automatically upon approval.
+                  Your transaction reference (UTR: <code className="font-bold text-foreground font-mono">#{configQuery.data?.pendingRequest?.utr}</code>) for the <strong className="text-foreground capitalize">{configQuery.data?.pendingRequest?.tier}</strong> plan (₹{configQuery.data?.pendingRequest?.amount}) has been received. Our administrator has been emailed and is checking it against our bank statement. Your plan will activate automatically upon approval.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Rejected Payment Banner if latest submission could not be matched */}
+        {!configQuery.data?.pendingRequest && (configQuery.data as any)?.rejectedRequest && (
+          <div className="mb-6 rounded-xl border border-rose-500/40 bg-rose-500/10 p-4 text-xs">
+            <div className="flex items-start gap-3">
+              <X className="size-5 shrink-0 text-rose-500 mt-0.5" />
+              <div className="space-y-1">
+                <p className="font-bold text-rose-900 dark:text-rose-200 text-sm">
+                  Previous UPI Reference Not Matched (#{(configQuery.data as any).rejectedRequest.utr})
+                </p>
+                <p className="text-muted-foreground dark:text-rose-200/90 leading-relaxed">
+                  Reason: <strong className="text-foreground">{(configQuery.data as any).rejectedRequest.reason}</strong>. Please double-check your 12-digit UTR / Transaction ID below and resubmit, or email your receipt screenshot to <a href="mailto:marginal.econ.ai@gmail.com" className="underline font-semibold text-foreground">marginal.econ.ai@gmail.com</a>.
                 </p>
               </div>
             </div>
@@ -1789,43 +1846,58 @@ function PaymentPortalPage() {
                       </div>
 
                       <div className="space-y-1.5 pt-2 border-t border-emerald-500/20">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between gap-2">
                           <Label htmlFor="utr-input" className="text-xs font-semibold text-foreground">
-                            Enter 12-Digit UPI Reference (UTR) Number
+                            Step 2: Enter 12-Digit UTR or UPI Transaction ID
                           </Label>
-                          <span className={cn("text-[10px] font-mono font-bold", utrNumber.length === 12 ? "text-emerald-600 dark:text-emerald-400" : "text-muted-foreground")}>
-                            {utrNumber.length}/12 digits
+                          <span
+                            className={cn(
+                              "text-[10px] font-mono font-bold shrink-0",
+                              utrNumber.length >= 8
+                                ? "text-emerald-600 dark:text-emerald-400"
+                                : "text-muted-foreground",
+                            )}
+                          >
+                            {utrNumber.length >= 12
+                              ? `${utrNumber.length} chars (Ready)`
+                              : utrNumber.length >= 8
+                                ? `${utrNumber.length} chars (Valid ID)`
+                                : `${utrNumber.length}/12 digits (min 8)`}
                           </span>
                         </div>
                         <Input
                           id="utr-input"
                           type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={12}
-                          placeholder="e.g. 428190342156"
+                          inputMode="text"
+                          autoComplete="off"
+                          maxLength={40}
+                          placeholder="e.g. 428190342156 or T241215..."
                           value={utrNumber}
                           onChange={(e) => {
-                            const clean = e.target.value.replace(/\D/g, "").slice(0, 12);
+                            const clean = e.target.value
+                              .replace(/[^A-Za-z0-9_-]/g, "")
+                              .toUpperCase()
+                              .slice(0, 40);
                             setUtrNumber(clean);
                           }}
                           className="h-10 text-xs sm:text-sm font-mono tracking-wider bg-background"
                         />
-                        <p className="text-[10px] text-muted-foreground">
-                          Found in your GPay / PhonePe / Paytm receipt after transfer.
+                        <p className="text-[10px] text-muted-foreground leading-relaxed">
+                          Required after paying: paste the <strong>12-digit UTR</strong> or <strong>UPI Transaction ID</strong> from your GPay / PhonePe / Paytm receipt and click Submit below so Admin gets notified immediately.
                         </p>
                       </div>
 
                       <Button
+                        type="button"
                         onClick={handleUpiActivation}
-                        disabled={isProcessing || utrNumber.length !== 12}
+                        disabled={isProcessing || utrNumber.length < 8}
                         className="w-full h-11 text-xs sm:text-sm font-bold gap-2 bg-emerald-600 hover:bg-emerald-700 text-white shadow-md cursor-pointer disabled:opacity-50"
                       >
                         <Clock className="size-4 shrink-0" />
                         {isProcessing ? "Submitting Reference..." : "Submit UTR for Admin Verification"}
                       </Button>
                       <p className="text-[10px] text-center text-muted-foreground pt-0.5">
-                        12-digit UTR is verified against bank credits by our administrator within 10–15 minutes.
+                        Your reference is emailed directly to Admin and verified against bank credits promptly.
                       </p>
                     </div>
                   )}

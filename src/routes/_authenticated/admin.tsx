@@ -710,7 +710,11 @@ function AdminPage() {
                           <ItemIcon className={cn("size-4 shrink-0 transition-transform duration-200 group-hover:scale-115 group-hover:-rotate-3", isActive ? "text-primary drop-shadow-[0_0_6px_rgba(99,102,241,0.5)]" : "text-muted-foreground")} />
                           <span className="truncate">{item.sidebarLabel || item.title}</span>
                         </div>
-                        {item.id === "feedback" && (overviewQuery.data?.feedbackCount ?? 0) > 0 ? (
+                        {item.id === "payments" && (overviewQuery.data?.pendingPaymentsCount ?? 0) > 0 ? (
+                          <Badge className="text-[9px] px-1.5 py-0 h-4 font-bold bg-amber-500 text-white animate-pulse shrink-0 whitespace-nowrap">
+                            {overviewQuery.data?.pendingPaymentsCount} pending
+                          </Badge>
+                        ) : item.id === "feedback" && (overviewQuery.data?.feedbackCount ?? 0) > 0 ? (
                           <Badge variant="secondary" className="text-[9px] px-1.5 py-0 h-4 font-bold bg-primary/20 text-primary shrink-0 whitespace-nowrap">
                             {overviewQuery.data?.feedbackCount}
                           </Badge>
@@ -800,6 +804,32 @@ function AdminPage() {
               ) : null}
             </div>
           </div>
+
+          {/* Pending UPI Payment Banner */}
+          {(overviewQuery.data?.pendingPaymentsCount ?? 0) > 0 && activeTab !== "payments" && (
+            <div className="rounded-2xl border-2 border-amber-500 bg-amber-500/10 p-4 text-amber-800 dark:text-amber-300 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-sm mb-4">
+              <div className="flex items-center gap-3">
+                <div className="size-10 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Coins className="size-5 animate-pulse" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
+                    {overviewQuery.data?.pendingPaymentsCount} Pending UPI Payment{(overviewQuery.data?.pendingPaymentsCount ?? 0) > 1 ? "s" : ""} Awaiting Verification
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    A user submitted a UPI transaction reference (UTR) for verification against your bank credits.
+                  </p>
+                </div>
+              </div>
+              <Button
+                size="sm"
+                onClick={() => setActiveTab("payments")}
+                className="shrink-0 text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white cursor-pointer"
+              >
+                Review &amp; Approve Payments &rarr;
+              </Button>
+            </div>
+          )}
 
           {/* Emergency Alert Banner if Paid Key was consumed */}
           {showAlert && (
@@ -6842,7 +6872,18 @@ function PaymentApprovalsAdminPanel() {
         </div>
 
         {/* Requests List */}
-        {filteredRequests.length === 0 ? (
+        {paymentsQuery.isError ? (
+          <div className="py-12 px-4 text-center text-xs text-destructive space-y-2">
+            <XCircle className="mx-auto size-8 text-destructive/80" />
+            <p className="font-semibold text-sm">Failed to load UPI payment requests</p>
+            <p className="max-w-md mx-auto text-muted-foreground">
+              {paymentsQuery.error instanceof Error ? paymentsQuery.error.message : "Unknown error occurred."}
+            </p>
+            <Button variant="outline" size="sm" onClick={() => paymentsQuery.refetch()} className="mt-2 cursor-pointer">
+              Retry
+            </Button>
+          </div>
+        ) : filteredRequests.length === 0 ? (
           <div className="py-16 text-center text-xs text-muted-foreground space-y-2">
             <CheckCircle2 className="mx-auto size-8 text-emerald-500/60" />
             <p className="font-semibold text-foreground text-sm">
@@ -6863,12 +6904,23 @@ function PaymentApprovalsAdminPanel() {
                 key={req.id}
                 className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 hover:bg-muted/30 transition-colors"
               >
-                {/* Left Info: Email & Tier */}
+                {/* Left Info: Email, Role & Tier */}
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-semibold text-xs text-foreground truncate">
                       {req.userEmail}
                     </span>
+                    <Badge
+                      variant="outline"
+                      className={cn(
+                        "text-[9.5px] uppercase font-bold px-1.5 py-0.5",
+                        (req as any).userRole === "teacher"
+                          ? "border-purple-500/40 bg-purple-500/10 text-purple-600 dark:text-purple-400"
+                          : "border-border text-muted-foreground bg-muted/40",
+                      )}
+                    >
+                      {(req as any).userRole === "teacher" ? "Teacher" : "Student"}
+                    </Badge>
                     <Badge
                       variant="outline"
                       className="font-mono text-[10px] uppercase font-bold px-2 py-0.5 border-primary/30 text-primary bg-primary/5"

@@ -504,6 +504,28 @@ export const adminOverview = createServerFn({ method: "GET" })
         }
       });
 
+    let pendingPaymentsCount = 0;
+    try {
+      const { data: payRows } = await supabaseAdmin
+        .from("definitions")
+        .select("definition_text")
+        .eq("category", "upi_payment_request")
+        .order("created_at", { ascending: false })
+        .limit(200);
+
+      for (const row of payRows ?? []) {
+        if (!row.definition_text) continue;
+        try {
+          const parsed = JSON.parse(row.definition_text);
+          if (parsed.status === "pending") {
+            pendingPaymentsCount += 1;
+          }
+        } catch {}
+      }
+    } catch (e) {
+      console.warn("Exception counting pending UPI payments:", e);
+    }
+
     return {
       counts: { users, essays, documents, chunks, attempts, anchors },
       usage: usage ?? [],
@@ -524,6 +546,7 @@ export const adminOverview = createServerFn({ method: "GET" })
       hasPaidKeyAlert: paidKeyAlerts.length > 0,
       feedbackItems,
       feedbackCount: feedbackItems.length,
+      pendingPaymentsCount,
     };
   });
 
