@@ -4,7 +4,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Clock,
+  ExternalLink,
+  FolderOpen,
+  Globe,
   Linkedin,
+  MessageSquare,
   PenLine,
   RefreshCw,
   ShieldCheck,
@@ -330,6 +334,99 @@ function AboutPage() {
                     <ArrowRight className="size-3.5 transition-transform group-hover/btn:translate-x-0.5" />
                   </button>
                 </div>
+              </div>
+            </div>
+          </section>
+        </Reveal>
+
+        <Reveal>
+          <section id="community-partner">
+            <p className="eyebrow eyebrow-accent">Community Partnership</p>
+            <h2 className="mt-2 text-2xl font-bold text-balance md:text-3xl">
+              The IGCSE &amp; IAL Workaholics (TIW).
+            </h2>
+            <div className="pop mt-7 overflow-hidden bg-surface p-6 md:p-8">
+              <div className="flex flex-col gap-6 md:flex-row md:items-start md:justify-between">
+                <div className="flex items-start gap-4">
+                  <img
+                    src="/the-igcse-workaholics.png"
+                    alt="The IGCSE & IAL Workaholics (TIW) logo"
+                    className="size-14 shrink-0 rounded-xl border-[1.5px] border-ink bg-background object-contain p-1"
+                  />
+                  <div className="max-w-2xl">
+                    <span className="inline-flex items-center rounded-md border-[1.5px] border-ink bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
+                      Community Partner
+                    </span>
+                    <p className="mt-3 text-sm leading-relaxed text-muted-foreground md:text-base">
+                      Welcome to TIW (The IGCSE &amp; IAL Workaholics), a supportive educational
+                      community for IGCSE and IAL students — that is also student founded and led.
+                      Including active groups across several platforms, shared free resources,
+                      syllabus aid from experts, accessible consulting from teachers, and more.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 grid gap-3 border-t border-border/60 pt-6 sm:grid-cols-3">
+                <a
+                  href="https://drive.google.com/drive/folders/1xw1KY9nrWbLvcg3YaLLTALSYMZjUarrH"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pop-sm pop-press group flex items-center justify-between gap-3 bg-background px-4 py-3.5"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-ink bg-ao1/15 text-foreground">
+                      <FolderOpen className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">TIW Drive</p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        Collected study resources
+                      </p>
+                    </div>
+                  </div>
+                  <ExternalLink className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                </a>
+
+                <a
+                  href="https://discord.gg/tiw-study-community-1379263883021127821"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pop-sm pop-press group flex items-center justify-between gap-3 bg-background px-4 py-3.5"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-ink bg-primary/10 text-primary">
+                      <MessageSquare className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">Discord</p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        Join the study community
+                      </p>
+                    </div>
+                  </div>
+                  <ExternalLink className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                </a>
+
+                <a
+                  href="https://www.reddit.com/r/The_IGCSE_Workaholics/s/8x4ml9qiYg"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="pop-sm pop-press group flex items-center justify-between gap-3 bg-background px-4 py-3.5"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border-[1.5px] border-ink bg-ao2/15 text-foreground">
+                      <Globe className="size-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold truncate">Reddit</p>
+                      <p className="text-xs text-muted-foreground truncate">
+                        r/The_IGCSE_Workaholics
+                      </p>
+                    </div>
+                  </div>
+                  <ExternalLink className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+                </a>
               </div>
             </div>
           </section>
