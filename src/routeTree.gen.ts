@@ -44,6 +44,7 @@ import { Route as AuthenticatedMcqLiveRouteImport } from './routes/_authenticate
 import { Route as AuthenticatedMcqPapersAdminRouteImport } from './routes/_authenticated/mcq-papers-admin'
 import { Route as AuthenticatedNotesRouteImport } from './routes/_authenticated/notes'
 import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
+import { Route as AuthenticatedPlanRouteImport } from './routes/_authenticated/plan'
 import { Route as AuthenticatedPracticeRouteImport } from './routes/_authenticated/practice'
 import { Route as AuthenticatedQuestionBankRouteImport } from './routes/_authenticated/question-bank'
 import { Route as AuthenticatedResponseStructureRouteImport } from './routes/_authenticated/response-structure'
@@ -242,6 +243,11 @@ const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
   path: '/onboarding',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedPlanRoute = AuthenticatedPlanRouteImport.update({
+  id: '/plan',
+  path: '/plan',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPracticeRoute = AuthenticatedPracticeRouteImport.update({
   id: '/practice',
   path: '/practice',
@@ -362,6 +368,7 @@ export interface FileRoutesByFullPath {
   '/mcq-papers-admin': typeof AuthenticatedMcqPapersAdminRoute
   '/notes': typeof AuthenticatedNotesRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
+  '/plan': typeof AuthenticatedPlanRoute
   '/practice': typeof AuthenticatedPracticeRoute
   '/question-bank': typeof AuthenticatedQuestionBankRoute
   '/response-structure': typeof AuthenticatedResponseStructureRoute
@@ -413,6 +420,7 @@ export interface FileRoutesByTo {
   '/mcq-papers-admin': typeof AuthenticatedMcqPapersAdminRoute
   '/notes': typeof AuthenticatedNotesRoute
   '/onboarding': typeof AuthenticatedOnboardingRoute
+  '/plan': typeof AuthenticatedPlanRoute
   '/practice': typeof AuthenticatedPracticeRoute
   '/question-bank': typeof AuthenticatedQuestionBankRoute
   '/response-structure': typeof AuthenticatedResponseStructureRoute
@@ -466,6 +474,7 @@ export interface FileRoutesById {
   '/_authenticated/mcq-papers-admin': typeof AuthenticatedMcqPapersAdminRoute
   '/_authenticated/notes': typeof AuthenticatedNotesRoute
   '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
+  '/_authenticated/plan': typeof AuthenticatedPlanRoute
   '/_authenticated/practice': typeof AuthenticatedPracticeRoute
   '/_authenticated/question-bank': typeof AuthenticatedQuestionBankRoute
   '/_authenticated/response-structure': typeof AuthenticatedResponseStructureRoute
@@ -519,6 +528,7 @@ export interface FileRouteTypes {
     | '/mcq-papers-admin'
     | '/notes'
     | '/onboarding'
+    | '/plan'
     | '/practice'
     | '/question-bank'
     | '/response-structure'
@@ -570,6 +580,7 @@ export interface FileRouteTypes {
     | '/mcq-papers-admin'
     | '/notes'
     | '/onboarding'
+    | '/plan'
     | '/practice'
     | '/question-bank'
     | '/response-structure'
@@ -622,6 +633,7 @@ export interface FileRouteTypes {
     | '/_authenticated/mcq-papers-admin'
     | '/_authenticated/notes'
     | '/_authenticated/onboarding'
+    | '/_authenticated/plan'
     | '/_authenticated/practice'
     | '/_authenticated/question-bank'
     | '/_authenticated/response-structure'
@@ -902,6 +914,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/plan': {
+      id: '/_authenticated/plan'
+      path: '/plan'
+      fullPath: '/plan'
+      preLoaderRoute: typeof AuthenticatedPlanRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/practice': {
       id: '/_authenticated/practice'
       path: '/practice'
@@ -1035,6 +1054,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedMcqPapersAdminRoute: typeof AuthenticatedMcqPapersAdminRoute
   AuthenticatedNotesRoute: typeof AuthenticatedNotesRoute
   AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
+  AuthenticatedPlanRoute: typeof AuthenticatedPlanRoute
   AuthenticatedPracticeRoute: typeof AuthenticatedPracticeRoute
   AuthenticatedQuestionBankRoute: typeof AuthenticatedQuestionBankRoute
   AuthenticatedResponseStructureRoute: typeof AuthenticatedResponseStructureRoute
@@ -1075,6 +1095,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedMcqPapersAdminRoute: AuthenticatedMcqPapersAdminRoute,
   AuthenticatedNotesRoute: AuthenticatedNotesRoute,
   AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
+  AuthenticatedPlanRoute: AuthenticatedPlanRoute,
   AuthenticatedPracticeRoute: AuthenticatedPracticeRoute,
   AuthenticatedQuestionBankRoute: AuthenticatedQuestionBankRoute,
   AuthenticatedResponseStructureRoute: AuthenticatedResponseStructureRoute,

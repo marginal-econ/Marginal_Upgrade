@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireSupabaseAuth } from "@/integrations/backend/auth-middleware";
 import { supabaseAdmin } from "@/integrations/backend/client.server";
 import { computeNextSm2 } from "@/lib/subjects/curriculum";
-import { GOLD_STANDARD_CANONICAL_NOTES } from "./canonical-notes-seed";
+import { ALL_CANONICAL_NOTES } from "./canonical-notes-all";
 import { getDiagnosticItemsForTrack } from "./diagnostic-bank";
 import type { DiagramPreset } from "@/lib/diagram-lab/types";
 
@@ -162,7 +162,7 @@ export const getFlashcardsQueue = createServerFn({ method: "GET" })
 
     // 1. Seed cards from gold-standard compiled notes (guaranteed $0 rich deck even before user clicks queue)
     const cardMap = new Map<string, Omit<FlashcardQueueItem, "isDue" | "repetitions" | "intervalDays" | "lapses" | "dueAt">>();
-    for (const note of Object.values(GOLD_STANDARD_CANONICAL_NOTES)) {
+    for (const note of Object.values(ALL_CANONICAL_NOTES)) {
       if (data.topicSlug && note.topicSlug !== data.topicSlug) continue;
       for (const c of note.starterFlashcards) {
         cardMap.set(c.key, {

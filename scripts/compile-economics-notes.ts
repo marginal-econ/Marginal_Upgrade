@@ -12,7 +12,7 @@
  *   npx tsx --env-file=.env scripts/compile-economics-notes.ts --all-missing
  */
 import { createClient } from "@supabase/supabase-js";
-import { GOLD_STANDARD_CANONICAL_NOTES } from "../src/lib/learning/canonical-notes-seed";
+import { ALL_CANONICAL_NOTES } from "../src/lib/learning/canonical-notes-all";
 import { validateCanonicalNote } from "../src/lib/learning/note-validator";
 import { SYLLABUS_GRAPH } from "../src/lib/learning/syllabus-graph";
 
@@ -27,8 +27,8 @@ if (!supabaseUrl || !serviceKey) {
 const supabase = createClient(supabaseUrl, serviceKey);
 
 async function seedPilotNotes() {
-  console.log("Seeding & validating gold-standard pilot canonical notes (AS Units 1–2)...");
-  for (const [slug, note] of Object.entries(GOLD_STANDARD_CANONICAL_NOTES)) {
+  console.log("Seeding & validating ALL 16 Cambridge 9708 canonical notes (AS + A2)...");
+  for (const [slug, note] of Object.entries(ALL_CANONICAL_NOTES)) {
     const report = validateCanonicalNote(note);
     console.log(
       `  [${report.passed ? "PASS" : "FAIL"}] ${slug} — Perfection Gate: ${report.score}%`,

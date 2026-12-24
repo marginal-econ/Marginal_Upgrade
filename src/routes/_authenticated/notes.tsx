@@ -151,10 +151,6 @@ function NotesStudioPage() {
             </p>
             <div className="space-y-1">
               {asTopics.map((t) => {
-                const isPilot =
-                  t.slug === "as-basic-ideas" ||
-                  t.slug === "as-demand-supply" ||
-                  t.slug === "as-elasticities";
                 return (
                   <button
                     key={t.slug}
@@ -171,15 +167,13 @@ function NotesStudioPage() {
                       <span className="opacity-70 mr-1.5">{t.unitLabel}</span>
                       {t.shortTitle}
                     </span>
-                    {isPilot && (
-                      <span
-                        className={cn(
-                          "h-1.5 w-1.5 rounded-full shrink-0",
-                          selectedTopic === t.slug ? "bg-primary-foreground" : "bg-emerald-500",
-                        )}
-                        title="Full gold-standard compiled note ready"
-                      />
-                    )}
+                    <span
+                      className={cn(
+                        "h-1.5 w-1.5 rounded-full shrink-0",
+                        selectedTopic === t.slug ? "bg-primary-foreground" : "bg-emerald-500",
+                      )}
+                      title="Full 10/10 Perfection Gate note ready"
+                    />
                   </button>
                 );
               })}

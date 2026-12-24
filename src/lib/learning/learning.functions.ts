@@ -5,7 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/backend/auth-middleware";
 import { supabaseAdmin } from "@/integrations/backend/client.server";
 import { CAMBRIDGE_CORE_DEFINITIONS } from "@/lib/cambridge-definitions";
 import { ECONOMICS_EXAMPLES } from "@/lib/economics-examples";
-import { GOLD_STANDARD_CANONICAL_NOTES } from "./canonical-notes-seed";
+import { ALL_CANONICAL_NOTES } from "./canonical-notes-all";
 import {
   buildAllTopicMastery,
   computeReadinessProjection,
@@ -65,8 +65,8 @@ export const getCanonicalTopicNote = createServerFn({ method: "GET" })
       /* Pre-migration graceful fallback */
     }
 
-    if (!note && GOLD_STANDARD_CANONICAL_NOTES[data.topicSlug]) {
-      note = GOLD_STANDARD_CANONICAL_NOTES[data.topicSlug];
+    if (!note && ALL_CANONICAL_NOTES[data.topicSlug]) {
+      note = ALL_CANONICAL_NOTES[data.topicSlug];
     }
 
     const node = getSyllabusNode(data.topicSlug);
@@ -329,7 +329,7 @@ export const queueTopicStarterFlashcards = createServerFn({ method: "POST" })
   .handler(async ({ data, context }) => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const db = (supabaseAdmin || context.supabase) as any;
-    const note = GOLD_STANDARD_CANONICAL_NOTES[data.topicSlug];
+    const note = ALL_CANONICAL_NOTES[data.topicSlug];
     if (!note || note.starterFlashcards.length === 0) return { added: 0 };
 
     try {

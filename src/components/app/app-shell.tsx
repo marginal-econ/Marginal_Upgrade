@@ -106,6 +106,7 @@ const PRIMARY_NAV: Array<{
       "/notes",
       "/flashcards",
       "/onboarding",
+      "/plan",
       "/definitions",
       "/diagrams",
       "/diagram-lab",

@@ -86,6 +86,11 @@ export function LearningCommandStrip() {
                 Cards
               </Link>
             </Button>
+            <Button asChild variant="outline" size="sm" className="h-9 gap-1.5">
+              <Link to="/plan">
+                Plan
+              </Link>
+            </Button>
           </div>
         </div>
       </div>
