@@ -111,16 +111,21 @@ function EssayPage() {
   }
 
   const mutation = useMutation({
-    mutationFn: () =>
-      grade({
+    mutationFn: () => {
+      const essay = thread.data?.essay;
+      if (!essay) {
+        throw new Error("Essay details are still loading. Please try again.");
+      }
+      return grade({
         data: {
-          question: thread.data!.essay.question,
+          question: essay.question,
           essayText: rewrite,
-          maxMark,
+          maxMark: essay.max_mark,
           essayId,
           auditPass: true,
         },
-      }),
+      });
+    },
     onSuccess: (data) => {
       const previous = active?.total_mark ?? 0;
       const gained = data.grading.total_mark - previous;
@@ -154,10 +159,17 @@ function EssayPage() {
     setTimeout(() => setScriptCopied(false), 2000);
   };
 
-  // Previous attempt delta
+  // Previous attempt delta (only compare attempts graded under the same max_mark tariff)
   const previousAttempt = activeIndex > 0 ? versions[activeIndex - 1] : null;
+  const activeVersionMax =
+    (active?.grading as unknown as Partial<Grading> | null)?.max_mark ?? maxMark;
+  const prevVersionMax =
+    (previousAttempt?.grading as unknown as Partial<Grading> | null)?.max_mark ?? maxMark;
   const markDelta =
-    previousAttempt && active?.total_mark != null && previousAttempt.total_mark != null
+    previousAttempt &&
+    activeVersionMax === prevVersionMax &&
+    active?.total_mark != null &&
+    previousAttempt.total_mark != null
       ? active.total_mark - previousAttempt.total_mark
       : null;
 
@@ -279,7 +291,9 @@ function EssayPage() {
             {versions.map((version, index) => {
               const isSelected = index === activeIndex;
               const mark = version.total_mark ?? 0;
-              const pct = maxMark > 0 ? Math.round((mark / maxMark) * 100) : 0;
+              const versionMax =
+                (version.grading as unknown as Partial<Grading> | null)?.max_mark ?? maxMark;
+              const pct = versionMax > 0 ? Math.round((mark / versionMax) * 100) : 0;
               const isTop = pct >= 75;
               const isMid = pct >= 50 && pct < 75;
 
@@ -307,7 +321,7 @@ function EssayPage() {
                           : "border-amber-500/40 text-amber-600 dark:text-amber-400",
                     )}
                   >
-                    {mark}/{maxMark}
+                    {mark}/{versionMax}
                   </Badge>
                 </button>
               );

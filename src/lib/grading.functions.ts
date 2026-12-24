@@ -187,7 +187,36 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
       throw error;
     }
 
+    // Reuse the existing essay thread on a rewrite ONLY when it belongs to this user
+    // AND has the exact same max_mark tariff. Switching tariff (e.g. 8M -> 12M) for the
+    // same question must open a new thread so versions never corrupt an essay's denominator.
+    let targetEssayId: string | null = data.essayId ?? null;
+    if (targetEssayId) {
+      const { data: existingEssay } = await supabase
+        .from("essays")
+        .select("id, max_mark")
+        .eq("id", targetEssayId)
+        .eq("user_id", userId)
+        .maybeSingle();
+
+      if (!existingEssay || Number(existingEssay.max_mark) !== Number(data.maxMark)) {
+        targetEssayId = null;
+      }
+    }
+
     const { grading } = outcome;
+
+    // Final persistence invariant: never store a total_mark or max_mark outside data.maxMark.
+    const safeMaxMark = data.maxMark;
+    const safeTotalMark = Math.max(0, Math.min(safeMaxMark, Math.round(Number(grading.total_mark) || 0)));
+    const safeGrading =
+      grading.max_mark === safeMaxMark && grading.total_mark === safeTotalMark
+        ? grading
+        : {
+            ...grading,
+            max_mark: safeMaxMark,
+            total_mark: safeTotalMark,
+          };
 
     // Clean up any live drafting telemetry now that essay has been graded
     try {
@@ -198,12 +227,12 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
         .eq("feature", "LIVE_DRAFT_GRADE");
     } catch {}
 
-    // Reuse the existing essay thread on a rewrite; otherwise open a new one.
-    let essayId = data.essayId ?? null;
+    // Reuse the verified matching essay thread on a rewrite; otherwise open a new one.
+    let essayId = targetEssayId;
     if (essayId) {
       await supabase
         .from("essays")
-        .update({ latest_mark: grading.total_mark, updated_at: new Date().toISOString() })
+        .update({ latest_mark: safeGrading.total_mark, updated_at: new Date().toISOString() })
         .eq("id", essayId)
         .eq("user_id", userId);
     } else {
@@ -212,8 +241,8 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
         .insert({
           user_id: userId,
           question: data.question,
-          max_mark: data.maxMark,
-          latest_mark: grading.total_mark,
+          max_mark: safeMaxMark,
+          latest_mark: safeGrading.total_mark,
         })
         .select("id")
         .single();
@@ -221,26 +250,31 @@ export const gradeEssaySubmission = createServerFn({ method: "POST" })
       essayId = essay.id;
     }
 
-    const { count } = await supabase
+    const { data: latestVersionRow } = await supabase
       .from("essay_versions")
-      .select("id", { count: "exact", head: true })
-      .eq("essay_id", essayId);
+      .select("version")
+      .eq("essay_id", essayId)
+      .order("version", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    const nextVersion = (latestVersionRow?.version ?? 0) + 1;
 
     const { data: version, error: versionError } = await supabase
       .from("essay_versions")
       .insert({
         essay_id: essayId,
         user_id: userId,
-        version: (count ?? 0) + 1,
+        version: nextVersion,
         essay_text: gradedText,
-        grading: grading as unknown as never,
-        total_mark: grading.total_mark,
-        ao1_awarded: grading.ao_breakdown.knowledge.awarded,
-        ao2_awarded: grading.ao_breakdown.analysis.awarded,
-        ao3_awarded: grading.ao_breakdown.evaluation.awarded,
-        confidence: grading.confidence,
-        audited: grading.audited,
-        sources: grading.sources as unknown as never,
+        grading: safeGrading as unknown as never,
+        total_mark: safeGrading.total_mark,
+        ao1_awarded: safeGrading.ao_breakdown.knowledge.awarded,
+        ao2_awarded: safeGrading.ao_breakdown.analysis.awarded,
+        ao3_awarded: safeGrading.ao_breakdown.evaluation.awarded,
+        confidence: safeGrading.confidence,
+        audited: safeGrading.audited,
+        sources: safeGrading.sources as unknown as never,
         model: outcome.model,
       })
       .select("id, version")
