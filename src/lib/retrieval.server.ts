@@ -33,6 +33,8 @@ export type RetrieveOptions = {
   matchCount?: number;
   docTypes?: DocType[];
   topicId?: string | null;
+  subjectId?: string | null;
+  subjectSlug?: string | null;
   /** Chunks below this cosine similarity are dropped as irrelevant noise. Default calibrated to 0.50. */
   minSimilarity?: number;
   /** Enable Reciprocal Rank Fusion of dense vectors and sparse lexical search (defaults to true). */
@@ -308,10 +310,11 @@ const MAX_CACHE_ENTRIES = 250;
 function getCacheKey(options: RetrieveOptions): string {
   const types = options.docTypes ? [...options.docTypes].sort().join(",") : "all";
   const topic = options.topicId ?? "none";
+  const subj = options.subjectId ?? options.subjectSlug ?? "all";
   const count = options.matchCount ?? 8;
   const minSim = options.minSimilarity ?? DEFAULT_GROUNDING_SIMILARITY_FLOOR;
   const rrf = options.enableHybridRrf !== false ? "rrf" : "dense";
-  return `${options.query.trim().toLowerCase()}::${types}::${topic}::${count}::${minSim}::${rrf}`;
+  return `${options.query.trim().toLowerCase()}::${subj}::${types}::${topic}::${count}::${minSim}::${rrf}`;
 }
 
 export function deduplicateSources(sources: GroundingSource[]): GroundingSource[] {
@@ -344,7 +347,10 @@ export async function retrieve(
     return cached.sources;
   }
 
-  const expandedQuery = expandEconomicQuery(options.query);
+  const expandedQuery =
+    !options.subjectSlug || options.subjectSlug === "economics"
+      ? expandEconomicQuery(options.query)
+      : options.query;
   let queryEmbedding = await embedOne(expandedQuery, MODEL_EMBEDDING);
   if (!Array.isArray(queryEmbedding) || queryEmbedding.length !== 2048) {
     const rawLen = Array.isArray(queryEmbedding) ? queryEmbedding.length : 0;
@@ -369,21 +375,29 @@ export async function retrieve(
   const primaryClient = adminClient || client;
   const secondaryClient = primaryClient === adminClient ? client : adminClient;
 
-  let { data, error } = await primaryClient.rpc("match_document_chunks", {
+  const rpcParams: Record<string, unknown> = {
     query_embedding: JSON.stringify(queryEmbedding),
     match_count: fetchCount,
     filter_doc_types: options.docTypes ?? null,
     filter_topic_id: options.topicId ?? null,
-  });
+  };
+  if (options.subjectId) {
+    rpcParams.filter_subject_id = options.subjectId;
+  }
+
+  let { data, error } = await primaryClient.rpc("match_document_chunks", rpcParams);
+
+  // Backward-compatible fallback if DB migration adding filter_subject_id has not been applied yet
+  if (error && options.subjectId && /filter_subject_id|function/i.test(error.message)) {
+    delete rpcParams.filter_subject_id;
+    const fallback = await primaryClient.rpc("match_document_chunks", rpcParams);
+    data = fallback.data;
+    error = fallback.error;
+  }
 
   if (error && secondaryClient) {
     try {
-      const retry = await secondaryClient.rpc("match_document_chunks", {
-        query_embedding: JSON.stringify(queryEmbedding),
-        match_count: fetchCount,
-        filter_doc_types: options.docTypes ?? null,
-        filter_topic_id: options.topicId ?? null,
-      });
+      const retry = await secondaryClient.rpc("match_document_chunks", rpcParams);
       if (!retry.error) {
         data = retry.data;
         error = null;

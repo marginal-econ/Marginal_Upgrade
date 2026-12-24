@@ -1,483 +1,433 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useMutation } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { ArrowRight, Check, Circle, Loader2, ShieldCheck, Sparkles, X } from "lucide-react";
-import { useState, useEffect } from "react";
+import {
+  ArrowRight,
+  CheckCircle2,
+  Dumbbell,
+  Layers,
+  ListChecks,
+  RotateCw,
+  XCircle,
+} from "lucide-react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
-import { PageHeader } from "@/components/app/app-shell";
-import { CompactProgressBar, type ProgressStage } from "@/components/app/grading-progress";
-import { HandwritingUpload } from "@/components/app/handwriting-upload";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { coachAoPoint } from "@/lib/coach.functions";
-import { aoMaxMarks } from "@/lib/examiner/config";
+import { Button } from "@/components/ui/button";
+import {
+  getSubjectDashboardData,
+  recordCardReview,
+  recordTopicProgress,
+} from "@/lib/multi-subject.functions";
+import { useSubject } from "@/lib/subjects/context";
+import { getAllFlashcardsForSubject, getTopicsForSubject } from "@/lib/subjects/curriculum";
 import { cn } from "@/lib/utils";
 
+const practiceSearchSchema = z
+  .object({
+    topic: z.string().optional().catch(undefined),
+    mode: z.enum(["drill", "srs", "papers"]).optional().catch(undefined),
+  })
+  .passthrough()
+  .catch({});
+
 export const Route = createFileRoute("/_authenticated/practice")({
+  validateSearch: practiceSearchSchema,
   head: () => ({
-    meta: [
-      { title: "AO skills coach — Marginal Economics" },
-      {
-        name: "description",
-        content:
-          "Practise AO1 knowledge, AO2 analysis and AO3 evaluation points one at a time and get exact, examiner-level rewrites for Cambridge 9708 Economics.",
-      },
-      { property: "og:title", content: "AO skills coach — Marginal Economics" },
-      {
-        property: "og:description",
-        content: "Write one point, get told exactly what to change to make it credit-worthy.",
-      },
-    ],
+    meta: [{ title: "Practice — Marginal" }],
   }),
-  component: PracticePage,
+  component: PracticeHubPage,
 });
 
-type Ao = "ao1" | "ao2" | "ao3";
+function PracticeHubPage() {
+  const search = Route.useSearch();
+  const { subject, spec } = useSubject();
+  const queryClient = useQueryClient();
 
-/**
- * Cambridge 9708 question tariffs the coach supports. 8-mark uses 2:4:2,
- * 12-mark (AS evaluative essay) uses 2:6:4, 20-mark (A Level extended
- * essay) uses 2:12:6 — exact splits from examiner/config.ts's
- * TARIFF_SPLITS, not an approximation. There is no 25-mark question in
- * this syllabus (that was the actual bug — fixed by adding 20).
- */
-const TARIFFS = [8, 12, 20] as const;
-type Tariff = (typeof TARIFFS)[number];
+  const [mode, setMode] = useState<"drill" | "srs" | "papers">(
+    () => search.mode ?? "drill",
+  );
+  const [selectedTopicFilter, setSelectedTopicFilter] = useState<string>(
+    () => search.topic ?? "all",
+  );
 
-const TABS: {
-  key: Ao;
-  short: string;
-  label: string;
-  blurb: string;
-  placeholder: string;
-  dot: string;
-  text: string;
-}[] = [
-  {
-    key: "ao1",
-    short: "AO1",
-    label: "Knowledge point",
-    blurb:
-      "Define the term precisely, state the mechanism accurately and apply it to the context. One point only.",
-    placeholder:
-      "e.g. A subsidy is a payment made by the government to producers to lower their costs of production…",
-    dot: "bg-ao1",
-    text: "text-ao1",
-  },
-  {
-    key: "ao2",
-    short: "AO2",
-    label: "Analysis point",
-    blurb:
-      "Build one causal chain: cause → step → step → outcome in context, with the diagram movement.",
-    placeholder:
-      "e.g. A subsidy lowers marginal cost, so the supply curve shifts right, therefore…",
-    dot: "bg-ao2",
-    text: "text-ao2",
-  },
-  {
-    key: "ao3",
-    short: "AO3",
-    label: "Evaluation point",
-    blurb:
-      "Make a judgement and justify it with a criterion — magnitude, elasticity, time period, counterfactual.",
-    placeholder: "e.g. The size of this effect depends on the price elasticity of demand, because…",
-    dot: "bg-ao3",
-    text: "text-ao3",
-  },
-];
+  const topics = useMemo(() => getTopicsForSubject(subject), [subject]);
+  const allCards = useMemo(() => getAllFlashcardsForSubject(subject), [subject]);
 
-function PracticePage() {
-  const COACH_DRAFT_KEY = "marginal_coach_draft";
-  const [ao, setAo] = useState<Ao>("ao2");
-  const [tariff, setTariff] = useState<Tariff>(12);
-  const [question, setQuestion] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("marginal_coach_draft");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.question) return parsed.question;
-        }
-      } catch {}
-    }
-    return "";
-  });
-  const [pointText, setPointText] = useState(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("marginal_coach_draft");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.pointText) return parsed.pointText;
-        }
-      } catch {}
-    }
-    return "";
+  const fetchDash = useServerFn(getSubjectDashboardData);
+  const dashQuery = useQuery({
+    queryKey: ["subject-dashboard", subject],
+    queryFn: () => fetchDash({ data: { subject } }),
+    staleTime: 30_000,
   });
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      if (question.trim() || pointText.trim()) {
-        localStorage.setItem(COACH_DRAFT_KEY, JSON.stringify({ question, pointText }));
-      }
-    } catch {}
-  }, [question, pointText]);
+  // 1. Spaced Repetition Queue
+  const dueCards = useMemo(() => {
+    const reviews = dashQuery.data?.cardReviews ?? {};
+    const now = Date.now();
+    const due = allCards.filter((c) => {
+      const r = reviews[c.key];
+      return !r || new Date(r.dueAt).getTime() <= now;
+    });
+    return due.length > 0 ? due : allCards;
+  }, [allCards, dashQuery.data]);
 
-  const coach = useServerFn(coachAoPoint);
-  const active = TABS.find((tab) => tab.key === ao)!;
-  const AO_MARKS = aoMaxMarks(tariff);
+  const [srsIdx, setSrsIdx] = useState(0);
+  const [srsFlipped, setSrsFlipped] = useState(false);
 
-  const mutation = useMutation({
-    mutationFn: () => coach({ data: { ao, question, pointText, maxMark: tariff } }),
-    onError: (error: Error) => toast.error(error.message),
+  const reviewFn = useServerFn(recordCardReview);
+  const srsMutation = useMutation({
+    mutationFn: (quality: 1 | 3 | 4 | 5) => {
+      const card = dueCards[srsIdx % dueCards.length];
+      if (!card) throw new Error("No card");
+      return reviewFn({
+        data: { subject, topicSlug: card.topicSlug, cardKey: card.key, quality },
+      });
+    },
+    onSuccess: (res) => {
+      setSrsFlipped(false);
+      setSrsIdx((i) => (i + 1) % Math.max(1, dueCards.length));
+      queryClient.invalidateQueries({ queryKey: ["subject-dashboard", subject] });
+      toast.success(`Scheduled next review in ${res.intervalDays}d`);
+    },
   });
 
-  const feedback = mutation.data;
+  // 2. Topic Drills
+  const drillPool = useMemo(() => {
+    const filtered =
+      selectedTopicFilter === "all"
+        ? topics
+        : topics.filter((t) => t.slug === selectedTopicFilter);
+    return filtered.flatMap((t) =>
+      t.drillQuestions.map((q) => ({ ...q, topicSlug: t.slug, topicTitle: t.title })),
+    );
+  }, [topics, selectedTopicFilter]);
+
+  const [selectedAnswers, setSelectedAnswers] = useState<Record<string, number>>({});
+  const progressFn = useServerFn(recordTopicProgress);
+  const recordAttemptMutation = useMutation({
+    mutationFn: (vars: { topicSlug: string; correct: boolean }) =>
+      progressFn({
+        data: {
+          subject,
+          topicSlug: vars.topicSlug,
+          drillAttemptsDelta: 1,
+          drillCorrectDelta: vars.correct ? 1 : 0,
+        },
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["subject-dashboard", subject] });
+    },
+  });
+
+  const handleSelectOption = (
+    questionId: string,
+    topicSlug: string,
+    optionIdx: number,
+    correctIdx?: number,
+  ) => {
+    if (questionId in selectedAnswers) return;
+    setSelectedAnswers((prev) => ({ ...prev, [questionId]: optionIdx }));
+    recordAttemptMutation.mutate({
+      topicSlug,
+      correct: optionIdx === correctIdx,
+    });
+  };
+
+  const activeSrsCard = dueCards[srsIdx % Math.max(1, dueCards.length)];
 
   return (
-    <>
-      <PageHeader
-        title="AO skills coach"
-        description="Write one point at a time. The examiner tells you exactly what to change — then shows you the same point written at exam standard."
-      />
+    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8 space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/50 pb-5">
+        <div>
+          <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+            {spec.name} · {spec.code}
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight mt-0.5">Practice</h1>
+        </div>
 
-      <div className="px-5 pt-6 pb-0 md:px-8">
-        <div className="flex items-center gap-2.5 rounded-xl border border-primary/20 bg-primary/[0.04] px-4 py-2.5 text-xs text-muted-foreground">
-          <ShieldCheck className="size-4 shrink-0 text-primary" />
-          <p className="leading-relaxed">
-            <strong className="text-foreground font-semibold">
-              Cambridge 9708 Assessment Objectives:
-            </strong>{" "}
-            Drills are mapped directly to Cambridge criteria — Knowledge (AO1), Causal Chain
-            Analysis (AO2), and Justified Evaluation (AO3).
-          </p>
+        {/* Quiet Mode Switch */}
+        <div className="inline-flex items-center rounded-xl border border-border/60 bg-card/50 p-1">
+          {(
+            [
+              { id: "drill", label: "Topic Drills", icon: Dumbbell },
+              { id: "srs", label: `Spaced Review (${dueCards.length})`, icon: Layers },
+              { id: "papers", label: "Past Papers & Arena", icon: ListChecks },
+            ] as const
+          ).map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setMode(m.id)}
+              className={cn(
+                "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer",
+                mode === m.id
+                  ? "bg-muted text-foreground font-semibold"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              <m.icon className="size-3.5" />
+              <span>{m.label}</span>
+            </button>
+          ))}
         </div>
       </div>
 
-      <div className="grid gap-6 px-5 py-6 md:px-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        <div className="space-y-4">
-          <div className="flex gap-2">
-            {TABS.map((tab) => (
+      {/* Mode 1: Topic Drills */}
+      {mode === "drill" && (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSelectedTopicFilter("all")}
+              className={cn(
+                "px-3 py-1 rounded-full text-xs border cursor-pointer transition-colors",
+                selectedTopicFilter === "all"
+                  ? "bg-foreground text-background border-foreground"
+                  : "border-border/70 text-muted-foreground hover:text-foreground",
+              )}
+            >
+              All Topics
+            </button>
+            {topics.map((t) => (
               <button
-                key={tab.key}
+                key={t.slug}
                 type="button"
-                onClick={() => {
-                  setAo(tab.key);
-                  mutation.reset();
-                }}
+                onClick={() => setSelectedTopicFilter(t.slug)}
                 className={cn(
-                  "flex flex-1 items-center gap-2 rounded-lg border border-border px-3 py-2 text-left text-xs transition-colors",
-                  tab.key === ao ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
+                  "px-3 py-1 rounded-full text-xs border cursor-pointer transition-colors",
+                  selectedTopicFilter === t.slug
+                    ? "bg-foreground text-background border-foreground"
+                    : "border-border/70 text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span className={cn("size-2 rounded-full", tab.dot)} />
-                <span>
-                  <span className="block font-semibold">{tab.short}</span>
-                  <span className="block text-muted-foreground">{tab.label}</span>
-                </span>
+                {t.code} {t.title}
               </button>
             ))}
           </div>
 
-          <div className="panel space-y-3 p-5">
-            <p className="text-xs leading-relaxed text-muted-foreground">{active.blurb}</p>
-
-            <div className="space-y-1.5">
-              <span className="text-xs font-medium">Question tariff</span>
-              <div className="flex gap-2">
-                {TARIFFS.map((t) => {
-                  const marks = aoMaxMarks(t);
-                  return (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setTariff(t)}
-                      className={cn(
-                        "flex-1 rounded-lg border border-border px-3 py-1.5 text-xs transition-colors",
-                        t === tariff
-                          ? "bg-accent text-accent-foreground"
-                          : "hover:bg-accent/50 text-muted-foreground",
-                      )}
-                    >
-                      <span className="block font-semibold">{t}-mark</span>
-                      <span className="block text-[10px]">
-                        AO1 {marks.ao1} · AO2 {marks.ao2} · AO3 {marks.ao3}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+          {drillPool.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-border/70 p-8 text-center text-xs text-muted-foreground">
+              No quick drills for this filter yet. Try{" "}
+              <Link to="/grade" className="underline text-foreground">
+                Grade Studio
+              </Link>{" "}
+              for full exam questions.
             </div>
+          ) : (
+            <div className="space-y-4">
+              {drillPool.map((q, idx) => {
+                const chosen = selectedAnswers[q.id];
+                const answered = chosen !== undefined;
+                const isCorrect = answered && chosen === q.correctOptionIndex;
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium" htmlFor="coach-question">
-                Question or topic
-              </label>
-              <Input
-                id="coach-question"
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                placeholder="Discuss whether a subsidy is the best way to reduce urban congestion."
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium" htmlFor="coach-point">
-                Your {active.label.toLowerCase()}
-              </label>
-              <Textarea
-                id="coach-point"
-                rows={10}
-                value={pointText}
-                onChange={(event) => setPointText(event.target.value)}
-                placeholder={active.placeholder}
-                className="text-[13px] leading-relaxed"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                {pointText.trim().split(/\s+/).filter(Boolean).length} words
-              </p>
-            </div>
-
-            <HandwritingUpload
-              hint={question}
-              onText={(text) =>
-                setPointText((current: string) => (current.trim() ? `${current.trim()}\n\n${text}` : text))
-              }
-            />
-
-            <Button
-              disabled={
-                mutation.isPending || question.trim().length < 5 || pointText.trim().length < 20
-              }
-              onClick={() => mutation.mutate()}
-            >
-              {mutation.isPending ? (
-                <>
-                  <Loader2 className="size-4 animate-spin" /> Coaching your {active.short} point…
-                </>
-              ) : (
-                <>
-                  <Sparkles className="size-4" /> Get {active.short} feedback
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          {!feedback && !mutation.isPending ? (
-            <div className="panel p-5 text-sm text-muted-foreground">
-              Feedback appears here: what already earns credit, the exact requirement you are
-              missing, the changes to make in order, and a rewrite of your own point at exam
-              standard.
-            </div>
-          ) : null}
-
-          {mutation.isPending ? (
-            <CompactProgressBar
-              active={mutation.isPending}
-              stages={[
-                { label: `Reviewing your ${active.short} argument structure`, weight: 3 },
-                { label: "Checking Cambridge 9708 syllabus & causal precision", weight: 4 },
-                { label: "Drafting targeted improvements & exam rewrite", weight: 4 },
-              ] satisfies ProgressStage[]}
-              totalMs={15_000}
-              title={`Coaching your ${active.short} point…`}
-              estimatedTimeLabel="Est: ~8–15s"
-              statusBadge={active.short}
-              showStages
-            />
-          ) : null}
-
-          {feedback ? (
-            <>
-              <div className="panel space-y-3 p-5">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className={cn("text-3xl font-semibold tabular-nums", active.text)}>
-                    {feedback.score}
-                    <span className="text-base text-muted-foreground">
-                      /{feedback.maxScore ?? AO_MARKS[ao]}
-                    </span>
-                  </span>
-                  {feedback.scoreLabel ? (
-                    <Badge variant="secondary">{feedback.scoreLabel}</Badge>
-                  ) : null}
-                  <Badge variant="outline">{active.short} only</Badge>
-                </div>
-                <p className="text-sm leading-relaxed">{feedback.verdict}</p>
-              </div>
-
-              {feedback.chain.length > 0 ? (
-                <div className="panel space-y-3 p-5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-semibold flex items-center gap-2">
-                      <Sparkles className="size-4 text-primary" />
-                      {ao === "ao2" ? "Economic Causal Chain (AO2)" : "Key Assessment Requirements"}
-                    </h2>
-                    <Badge variant="outline" className="text-[10px]">
-                      {feedback.chain.filter((s) => s.present).length}/{feedback.chain.length} Links
-                      Formed
-                    </Badge>
-                  </div>
-                  <div className="space-y-2">
-                    {feedback.chain.map((step, index) => (
-                      <div
-                        key={index}
-                        className={cn(
-                          "flex items-start gap-3 rounded-lg border p-3 text-xs transition-colors",
-                          step.present
-                            ? "border-emerald-500/30 bg-emerald-500/5 text-foreground"
-                            : "border-border/80 bg-muted/20 text-muted-foreground",
-                        )}
-                      >
+                return (
+                  <div
+                    key={q.id}
+                    className="rounded-2xl border border-border/60 bg-card/40 p-5 space-y-4"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <Badge variant="outline" className="text-[10px] font-mono">
+                        Q{idx + 1} · {q.topicTitle}
+                      </Badge>
+                      {answered && (
                         <span
                           className={cn(
-                            "flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-bold",
-                            step.present
-                              ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-400"
-                              : "bg-muted text-muted-foreground",
+                            "inline-flex items-center gap-1 text-xs font-medium",
+                            isCorrect ? "text-emerald-600 dark:text-emerald-400" : "text-rose-500",
                           )}
                         >
-                          {index + 1}
+                          {isCorrect ? (
+                            <>
+                              <CheckCircle2 className="size-3.5" /> Correct
+                            </>
+                          ) : (
+                            <>
+                              <XCircle className="size-3.5" /> Review explanation
+                            </>
+                          )}
                         </span>
-                        <div className="min-w-0 flex-1 space-y-0.5">
-                          <div className="flex items-center justify-between">
-                            <span className="font-semibold text-foreground">
-                              {step.present ? "Step Established" : "Missing Reasoning Link"}
-                            </span>
-                            <Badge
-                              variant="outline"
-                              className={cn(
-                                "text-[9px] px-1.5 py-0 font-semibold",
-                                step.present
-                                  ? "border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
-                                  : "border-muted-foreground/30 text-muted-foreground",
-                              )}
-                            >
-                              {step.present ? "✓ Credit Earned" : "Needs Addition"}
-                            </Badge>
-                          </div>
-                          <p className="leading-relaxed">{step.step}</p>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-
-              {feedback.whatWorks.length > 0 || feedback.whatIsMissing.length > 0 ? (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="panel space-y-2 p-4">
-                    <h3 className="text-xs font-semibold text-muted-foreground">
-                      Already credit-worthy
-                    </h3>
-                    <ul className="space-y-1.5">
-                      {feedback.whatWorks.map((item, index) => (
-                        <li key={index} className="flex gap-2 text-xs leading-relaxed">
-                          <Check className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className="panel space-y-2 p-4">
-                    <h3 className="text-xs font-semibold text-muted-foreground">Missing</h3>
-                    <ul className="space-y-1.5">
-                      {feedback.whatIsMissing.map((item, index) => (
-                        <li key={index} className="flex gap-2 text-xs leading-relaxed">
-                          <X className="mt-0.5 size-3.5 shrink-0 text-destructive" />
-                          {item}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
-              ) : null}
-
-              {feedback.fixList.length > 0 ? (
-                <div className="panel space-y-3 p-5">
-                  <h2 className="text-sm font-semibold">Change exactly this</h2>
-                  {feedback.fixList.map((fix, index) => (
-                    <div key={index} className="rounded-lg border border-border p-3">
-                      <p className="text-sm font-medium">
-                        {index + 1}. {fix.change}
-                      </p>
-                      {fix.why ? (
-                        <p className="mt-1 text-xs text-muted-foreground">{fix.why}</p>
-                      ) : null}
-                      {fix.example ? (
-                        <p className="mt-2 rounded-md bg-muted/50 p-2 text-xs leading-relaxed italic">
-                          “{fix.example}”
-                        </p>
-                      ) : null}
+                      )}
                     </div>
+
+                    <p className="text-sm font-medium text-foreground">{q.prompt}</p>
+
+                    <div className="grid gap-2">
+                      {(q.options ?? []).map((opt, oi) => {
+                        const isThisChosen = chosen === oi;
+                        const isRightOpt = q.correctOptionIndex === oi;
+                        return (
+                          <button
+                            key={oi}
+                            type="button"
+                            disabled={answered}
+                            onClick={() =>
+                              handleSelectOption(q.id, q.topicSlug, oi, q.correctOptionIndex)
+                            }
+                            className={cn(
+                              "w-full text-left px-3.5 py-2.5 rounded-xl border text-xs transition-colors cursor-pointer",
+                              !answered && "border-border/70 hover:bg-muted/60",
+                              answered &&
+                                isRightOpt &&
+                                "border-emerald-500/60 bg-emerald-500/10 text-foreground font-medium",
+                              answered &&
+                                isThisChosen &&
+                                !isRightOpt &&
+                                "border-rose-500/60 bg-rose-500/10 text-foreground",
+                              answered && !isThisChosen && !isRightOpt && "opacity-55 border-border/40",
+                            )}
+                          >
+                            <span className="font-mono mr-2 text-muted-foreground">
+                              {String.fromCharCode(65 + oi)}.
+                            </span>
+                            {opt}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {answered && (
+                      <div className="rounded-xl bg-muted/50 px-3.5 py-2.5 text-xs text-foreground/90 leading-relaxed">
+                        <strong>Examiner Explanation:</strong> {q.explanation}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Mode 2: Spaced Repetition Queue */}
+      {mode === "srs" && (
+        <div className="max-w-xl mx-auto space-y-4">
+          {!activeSrsCard ? (
+            <div className="rounded-2xl border border-dashed border-border/70 p-8 text-center text-xs text-muted-foreground">
+              No flashcards due right now.
+            </div>
+          ) : (
+            <>
+              <div
+                onClick={() => setSrsFlipped((f) => !f)}
+                className="min-h-[240px] rounded-2xl border border-border/70 bg-card/60 p-6 flex flex-col justify-between cursor-pointer hover:border-foreground/30 transition-colors"
+              >
+                <div className="flex items-center justify-between text-[11px] font-mono text-muted-foreground">
+                  <span>{activeSrsCard.topicTitle}</span>
+                  <span>
+                    {(srsIdx % dueCards.length) + 1} / {dueCards.length}
+                  </span>
+                </div>
+                <div className="py-6 text-center space-y-3">
+                  <div className="text-base font-medium text-foreground">
+                    {srsFlipped ? activeSrsCard.back : activeSrsCard.front}
+                  </div>
+                  {srsFlipped && activeSrsCard.examinerTip && (
+                    <div className="text-xs text-muted-foreground pt-2 border-t border-border/40">
+                      {activeSrsCard.examinerTip}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center justify-center gap-1.5 text-[11px] text-muted-foreground">
+                  <RotateCw className="size-3" />
+                  <span>{srsFlipped ? "Rate how well you recalled this" : "Click to reveal"}</span>
+                </div>
+              </div>
+
+              {srsFlipped && (
+                <div className="grid grid-cols-4 gap-2">
+                  {(
+                    [
+                      { q: 1, label: "Again" },
+                      { q: 3, label: "Hard" },
+                      { q: 4, label: "Good" },
+                      { q: 5, label: "Easy" },
+                    ] as const
+                  ).map((btn) => (
+                    <Button
+                      key={btn.q}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={srsMutation.isPending}
+                      onClick={() => srsMutation.mutate(btn.q)}
+                    >
+                      {btn.label}
+                    </Button>
                   ))}
                 </div>
-              ) : null}
-
-              {feedback.modelAnswer ? (
-                <div className="panel space-y-3 p-5">
-                  <h2 className="text-sm font-semibold">Your point, rewritten at exam standard</h2>
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap">
-                    {feedback.modelAnswer}
-                  </p>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setPointText(feedback.modelAnswer);
-                      toast.success("Loaded into the editor — now make it your own.");
-                    }}
-                  >
-                    <ArrowRight className="size-4" /> Edit from this version
-                  </Button>
-                </div>
-              ) : null}
-
-              {feedback.nextDrill ? (
-                <div className="panel space-y-2 p-5">
-                  <h2 className="text-sm font-semibold">Next drill</h2>
-                  <p className="text-sm leading-relaxed text-muted-foreground">
-                    {feedback.nextDrill}
-                  </p>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => {
-                      setPointText("");
-                      mutation.reset();
-                    }}
-                  >
-                    Start the drill
-                  </Button>
-                </div>
-              ) : null}
-
-              {feedback.sources.length > 0 ? (
-                <details className="panel p-4">
-                  <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">
-                    Grounded in {feedback.sources.length} source
-                    {feedback.sources.length === 1 ? "" : "s"} from your knowledge base
-                  </summary>
-                  <ul className="mt-2 space-y-1.5">
-                    {feedback.sources.map((source, index) => (
-                      <li key={index} className="text-[11px] text-muted-foreground">
-                        [S{index + 1}] {source.documentTitle}
-                        {source.heading ? ` — ${source.heading}` : ""}
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              ) : null}
+              )}
             </>
-          ) : null}
+          )}
         </div>
-      </div>
-    </>
+      )}
+
+      {/* Mode 3: Past Papers & Live Arena */}
+      {mode === "papers" && (
+        <div className="space-y-4">
+          <div className="divide-y divide-border/50 rounded-2xl border border-border/60">
+            {subject === "economics" && (
+              <>
+                <Link
+                  to="/mcq-live"
+                  className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors"
+                >
+                  <div>
+                    <div className="text-sm font-medium">Paper 1 & 3 MCQ Past Paper Suite</div>
+                    <div className="text-xs text-muted-foreground">
+                      Complete timed Cambridge 9708 MCQ papers with AI explanations
+                    </div>
+                  </div>
+                  <ArrowRight className="size-4 text-muted-foreground" />
+                </Link>
+                <Link
+                  to="/quiz"
+                  className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors"
+                >
+                  <div>
+                    <div className="text-sm font-medium">Live MCQ Quiz Arena</div>
+                    <div className="text-xs text-muted-foreground">
+                      Join or host real-time 6-digit PIN MCQ races
+                    </div>
+                  </div>
+                  <ArrowRight className="size-4 text-muted-foreground" />
+                </Link>
+                <Link
+                  to="/question-bank"
+                  className="flex items-center justify-between gap-4 p-4 hover:bg-muted/40 transition-colors"
+                >
+                  <div>
+                    <div className="text-sm font-medium">Economics Question Bank</div>
+                    <div className="text-xs text-muted-foreground">
+                      Browse past prompts by unit and tariff
+                    </div>
+                  </div>
+                  <ArrowRight className="size-4 text-muted-foreground" />
+                </Link>
+              </>
+            )}
+
+            {spec.papers.map((paper) => (
+              <div
+                key={paper.code}
+                className="flex items-center justify-between gap-4 p-4"
+              >
+                <div>
+                  <div className="text-sm font-medium">
+                    {paper.code} — {paper.title}
+                  </div>
+                  <div className="text-xs text-muted-foreground">{paper.format}</div>
+                </div>
+                <Button asChild variant="outline" size="sm" className="text-xs">
+                  <Link to="/grade">Grade a {paper.code} Question →</Link>
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

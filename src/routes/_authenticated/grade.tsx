@@ -1,3155 +1,431 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import {
-  AlertCircle,
-  AlertTriangle,
-  Award,
-  BookOpen,
-  Building2,
-  Camera,
+  ArrowUpRight,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  ClipboardPaste,
-  Clock,
-  Copy,
-  FileText,
-  GraduationCap,
-  ImagePlus,
-  Images,
-  Layers,
   Loader2,
   PenLine,
-  RotateCcw,
-  Scale,
   ShieldCheck,
   Sparkles,
-  SpellCheck,
-  TrendingUp,
-  Upload,
-  Users,
-  X,
-  Zap,
-  Wand2,
-  HelpCircle,
-  Plus,
-  Search,
-  GripVertical,
-  Eye,
-  BookOpenCheck,
-  SlidersHorizontal,
-  ArrowLeft,
-  ArrowUp,
-  ArrowDown,
-  Check,
-  MessageSquare,
-  Lightbulb,
+  XCircle,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 
-import { PageHeader } from "@/components/app/app-shell";
-import { ChainedChamber } from "@/components/app/chained-chamber";
-import {
-  CompactProgressBar,
-  GradingProgress,
-  V10_FRONTIER_GRADING_STAGES,
-  V10_LITE_GRADING_STAGES,
-  type ProgressStage,
-} from "@/components/app/grading-progress";
 import { HandwritingUpload } from "@/components/app/handwriting-upload";
-import { GradedReviewWorkspace } from "@/components/app/graded-review-workspace";
-import { parseParagraphBlocks } from "@/lib/essay-paragraphs";
-import { DiagramCheckDialog } from "@/components/app/diagram-check-dialog";
-import { SampleEssayBanner } from "@/components/app/sample-essay-banner";
-import { InSituTour, type TourStep } from "@/components/app/in-situ-tour";
-import { SAMPLE_ESSAYS, type SampleEssay } from "@/lib/sample-essays";
-import { DIAGRAMS, type DiagramEntry, DIAGRAM_BY_ID } from "@/lib/diagrams/catalog";
-import { EconomicsDiagram } from "@/components/diagrams/economics-diagram";
 import {
   MarkSchemeScreenshots,
   type MarkSchemeImage,
 } from "@/components/app/mark-scheme-screenshot";
+import { RichAcademicRenderer } from "@/components/app/rich-academic-renderer";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  describeDiagramImage,
-  describeDiagramUrl,
-  listDiagramLibrary,
-} from "@/lib/diagrams.functions";
-import { checkQuestionGrounding, gradeEssaySubmission, syncLiveEssayDraft } from "@/lib/grading.functions";
-import { gradeAssignmentSubmission } from "@/lib/classroom.functions";
-import { checkWritingQuality } from "@/lib/writing-check.functions";
-import { analyzeGrammarAndMechanics } from "@/lib/live-examiner/grammar-engine";
-import { splitSentences } from "@/lib/writing-check/sentence-diff";
-import { getMe } from "@/lib/account.functions";
-import { cn, cleanMathDollarSigns, autoParagraphText, stripStars } from "@/lib/utils";
-import { stripScoreFractionsFromText, type Grading } from "@/lib/examiner/types";
-import { isEvaluativeQuestion } from "@/lib/examiner/config";
+import type { MultiSubjectGradingResult } from "@/lib/engines/multi-subject-grader.server";
+import { gradeSubjectWork } from "@/lib/multi-subject.functions";
+import { useSubject } from "@/lib/subjects/context";
+import { cn } from "@/lib/utils";
+export { extractDiagramReferences } from "@/lib/diagram-detection";
 
-// Optional prefill from the Question bank, Practice desk, or Classroom Direct Grading
 const gradeSearchSchema = z
   .object({
-    q: z.string().trim().max(2000).optional().catch(undefined),
-    marks: z
-      .union([
-        z.literal(8),
-        z.literal(12),
-        z.literal(20),
-        z.literal("8"),
-        z.literal("12"),
-        z.literal("20"),
-      ])
-      .optional()
-      .transform((val) => (val ? (Number(val) as 8 | 12 | 20) : undefined))
-      .catch(undefined),
-    essayType: z.string().optional().catch(undefined),
-    text: z.string().optional().catch(undefined),
-    assignmentId: z.string().uuid().optional().catch(undefined),
-    studentId: z.string().uuid().optional().catch(undefined),
-    classroomId: z.string().uuid().optional().catch(undefined),
-    studentName: z.string().optional().catch(undefined),
-    sample: z.union([z.string(), z.number(), z.boolean()]).optional().catch(undefined),
+    q: z.string().trim().max(3000).optional().catch(undefined),
+    marks: z.coerce.number().int().min(1).max(25).optional().catch(undefined),
+    topic: z.string().optional().catch(undefined),
   })
   .passthrough()
   .catch({});
 
 export const Route = createFileRoute("/_authenticated/grade")({
-  validateSearch: (search: Record<string, unknown>) => gradeSearchSchema.parse(search),
+  validateSearch: gradeSearchSchema,
   head: () => ({
-    meta: [
-      { title: "Mark an essay — Marginal Economics" },
-      {
-        name: "description",
-        content:
-          "Submit a Cambridge 9708 Economics essay and get an examiner-standard mark with AO1, AO2 and AO3 breakdown plus rewrite guidance.",
-      },
-      { property: "og:title", content: "Mark an essay — Marginal Economics" },
-      {
-        property: "og:description",
-        content: "Examiner-standard marking with a full assessment-objective breakdown.",
-      },
-    ],
+    meta: [{ title: "Grade — Marginal" }],
   }),
-  component: GradePage,
+  component: UnifiedGradePage,
 });
 
-type WritingIssue = {
-  original: string;
-  suggestion: string;
-  type: "spelling" | "grammar";
-  context: string;
-  explanation?: string;
-};
-type WritingCheck = {
-  issues: WritingIssue[];
-  correctedText: string;
-  clean: boolean;
-  engine?: "in_house" | "ai";
-};
+const MATH_SYMBOLS = ["^2", "sqrt()", "\\frac{}{}", "->", "Δ", "π", "∫", "±", "≤", "≥"];
 
-type AttachedDiagram = {
-  id: string;
-  label: string;
-  tag: string;
-  catalogId?: string;
-  imageUrl?: string;
-};
-
-const TARIFF_OPTIONS = [
-  {
-    value: "8_legacy" as const,
-    marks: "8M",
-    badge: "Legacy",
-    subtitle: "Explain / Analyse",
-    targetWords: "250–400w",
-    paperLevel: "Paper 2",
-    fullTitle: "8 Marks · Legacy Non-Evaluative",
-    guidance:
-      "Pure descriptive and causal analysis. Evaluation is not required and candidates are never penalized for having no conclusion.",
-    aoFull: "AO1: 2 · AO2: 6 (No AO3)",
-  },
-  {
-    value: "8_eval" as const,
-    marks: "8M",
-    badge: "Evaluative",
-    subtitle: "Discuss / Assess",
-    targetWords: "300–450w",
-    paperLevel: "Paper 2",
-    fullTitle: "8 Marks · Evaluative Section B",
-    guidance:
-      "Requires two-sided balanced analysis with an evaluative concluding judgement ('Discuss', 'Assess', 'Consider').",
-    aoFull: "AO1: 2 · AO2: 4 · AO3: 2",
-  },
-  {
-    value: "12" as const,
-    marks: "12M",
-    badge: "AS Level",
-    subtitle: "Standard Essay",
-    targetWords: "500–750w",
-    paperLevel: "Paper 2",
-    fullTitle: "12 Marks · AS Evaluative Essay",
-    guidance:
-      "Standard AS Section B/C essay requiring economic definitions, diagrammatic chains of reasoning, and substantiated evaluation.",
-    aoFull: "AO1: 2 · AO2: 6 · AO3: 4",
-  },
-  {
-    value: "20" as const,
-    marks: "20M",
-    badge: "A Level",
-    subtitle: "Extended Essay",
-    targetWords: "800–1200w",
-    paperLevel: "Paper 4",
-    fullTitle: "20 Marks · A Level Extended Essay",
-    guidance:
-      "Comprehensive synoptic essay requiring thorough analysis, counter-perspectives, policy trade-offs, and critical synthesis.",
-    aoFull: "AO1: 2 · AO2: 12 · AO3: 6",
-  },
-];
-
-const POPULAR_DRAGGABLE_DIAGRAMS = [
-  { id: "maximum-price", title: "Maximum Price" },
-  { id: "minimum-price", title: "Minimum Price" },
-  { id: "indirect-tax", title: "Specific Tax" },
-  { id: "subsidy", title: "Subsidy" },
-  { id: "tariff-diagram", title: "Tariff" },
-  { id: "ad-as-equilibrium", title: "AD/AS Growth" },
-  { id: "j-curve", title: "The J-Curve" },
-  { id: "phillips-curve", title: "Phillips Curve" },
-  { id: "lorenz-curve", title: "Lorenz Curve" },
-  { id: "deadweight-welfare-loss", title: "Deadweight Loss" },
-];
-
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  capAndDeduplicateDiagramTags,
-  countPureEssayWords,
-  extractDiagramReferences,
-  stripEmptyAndBrokenDiagramTags,
-  type DiagramRefMatch,
-  type DiagramRefResult,
-  GENERIC_ECONOMICS_VOCAB,
-} from "@/lib/diagram-detection";
-import {
-  checkTariffMismatch,
-  detectQuestionTariff,
-  type EssayCategory,
-} from "@/lib/examiner/tariff-detector";
-import { questionRequiresDiagram } from "@/lib/examiner/writing-quality";
-export { extractDiagramReferences, type DiagramRefMatch, type DiagramRefResult, GENERIC_ECONOMICS_VOCAB };
-
-
-function GradePage() {
-  const navigate = useNavigate();
-  const queryClient = useQueryClient();
+function UnifiedGradePage() {
   const search = Route.useSearch();
-  const grade = useServerFn(gradeEssaySubmission);
-  const checkGrounding = useServerFn(checkQuestionGrounding);
-  const checkWriting = useServerFn(checkWritingQuality);
-  const describeDiagramImg = useServerFn(describeDiagramImage);
-  const describeDiagramLink = useServerFn(describeDiagramUrl);
-  const listDiagrams = useServerFn(listDiagramLibrary);
+  const { subject, spec } = useSubject();
+  const queryClient = useQueryClient();
 
-  const getMeFn = useServerFn(getMe);
-  const meQuery = useQuery({
-    queryKey: ["me"],
-    queryFn: () => getMeFn(),
-    staleTime: 30_000,
-  });
-  const sub = meQuery.data?.subscription;
-  const isAdmin = meQuery.data?.isAdmin ?? false;
-  const isTeacher = meQuery.data?.role === "teacher" || Boolean((sub as any)?.isTeacher);
-  const isTeacherUnpaid = isTeacher && !sub?.isPaid && !isAdmin;
-  const hasProEngine = Boolean(isAdmin || sub?.isPaid);
-  const isLimitReached = false;
-
-  const DRAFT_STORAGE_KEY = "marginal_essay_draft_v2";
-
-  const gradeSubmissionFn = useServerFn(gradeAssignmentSubmission);
-  const [isReturningGrade, setIsReturningGrade] = useState(false);
-  const isDirectGradingMode = Boolean(search.assignmentId && search.studentId && search.classroomId);
-
-  const [activeSampleId, setActiveSampleId] = useState<string | null>(null);
-  const [isTourOpen, setIsTourOpen] = useState(false);
-
-  const [question, setQuestion] = useState(() => {
-    if (search.q) return search.q;
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem(DRAFT_STORAGE_KEY) || localStorage.getItem("marginal_essay_draft_v1");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.question) return parsed.question;
-        }
-      } catch {}
-    }
-    return "";
-  });
-
-  const [debouncedQuestion, setDebouncedQuestion] = useState(question.trim());
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setDebouncedQuestion(question.trim());
-    }, 450);
-    return () => clearTimeout(timer);
-  }, [question]);
-
-  const groundingQuery = useQuery({
-    queryKey: ["question-grounding", debouncedQuestion],
-    queryFn: () => checkGrounding({ data: { question: debouncedQuestion } }),
-    enabled: debouncedQuestion.length >= 15,
-    staleTime: 5 * 60_000,
-  });
-
-  const [essayText, setEssayText] = useState(() => {
-    if (search.text) return stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(search.text));
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.essayText) {
-            let cleaned = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(parsed.essayText));
-            cleaned = cleaned.replace(/^\s*\((?:Diagram:\s*)?[^)]+\)\s*(?=[A-Z])/i, "");
-            return cleaned;
-          }
-        }
-      } catch {}
-    }
-    return "";
-  });
-
-  const [essayCategory, setEssayCategory] = useState<"8_legacy" | "8_eval" | "12" | "20">(() => {
-    if (search.essayType === "8_legacy" || search.essayType === "legacy") return "8_legacy";
-    if (search.essayType === "8_eval") return "8_eval";
-    if (search.marks === 8) {
-      if (search.q && !isEvaluativeQuestion(search.q)) return "8_legacy";
-      return "8_eval";
-    }
-    if (search.marks === 20) return "20";
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.essayCategory) return parsed.essayCategory;
-          if (parsed.maxMark === "8" || parsed.maxMark === 8) {
-            if (parsed.question && !isEvaluativeQuestion(parsed.question)) return "8_legacy";
-            return "8_eval";
-          }
-          if (parsed.maxMark === "20" || parsed.maxMark === 20) return "20";
-        }
-      } catch {}
-    }
-    return "12";
-  });
-
-  const [maxMark, setMaxMark] = useState(() => {
-    if (search.marks) return String(search.marks);
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem(DRAFT_STORAGE_KEY);
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed.maxMark) return String(parsed.maxMark);
-        }
-      } catch {}
-    }
-    return "12";
-  });
-
-  // Track whether the candidate manually overrode the tariff for the CURRENT question
-  const manualTariffQuestionRef = useRef<string | null>(
-    search.marks || search.essayType ? (search.q ?? "") : null,
-  );
-  const [tariffMismatchOpen, setTariffMismatchOpen] = useState(false);
-
-  const detectedTariff = useMemo(
-    () =>
-      detectQuestionTariff(question, {
-        matchedMaxMark: (groundingQuery.data as any)?.matchedMaxMark ?? null,
-      }),
-    [question, (groundingQuery.data as any)?.matchedMaxMark],
+  const [modeId, setModeId] = useState<string>(spec.gradeModes[0]?.id ?? "essay");
+  const activeMode = useMemo(
+    () => spec.gradeModes.find((m) => m.id === modeId) ?? spec.gradeModes[0]!,
+    [spec, modeId],
   );
 
-  // Automatically select the right Cambridge tariff whenever a new question is entered/pasted,
-  // unless the student explicitly clicked the tariff selector for this exact question.
-  useEffect(() => {
-    const normQ = question.trim();
-    if (!normQ || !detectedTariff) return;
-    if (manualTariffQuestionRef.current === normQ) return;
-    if (detectedTariff.confidence === "high" || detectedTariff.confidence === "medium") {
-      setEssayCategory(detectedTariff.category);
-    }
-  }, [question, detectedTariff]);
+  const [question, setQuestion] = useState(search.q ?? "");
+  const [studentAnswer, setStudentAnswer] = useState("");
+  const [caseContext, setCaseContext] = useState("");
+  const [maxMark, setMaxMark] = useState<number>(
+    search.marks ?? activeMode.defaultMaxMarks,
+  );
+  const [msImages, setMsImages] = useState<MarkSchemeImage[]>([]);
+  const [result, setResult] = useState<MultiSubjectGradingResult | null>(null);
 
-  // Keep maxMark synchronized with essayCategory
   useEffect(() => {
-    if (essayCategory === "8_legacy" || essayCategory === "8_eval") {
-      setMaxMark("8");
-    } else if (essayCategory === "20") {
-      setMaxMark("20");
-    } else {
-      setMaxMark("12");
-    }
-  }, [essayCategory]);
+    setModeId(spec.gradeModes[0]?.id ?? "essay");
+    setMaxMark(search.marks ?? spec.gradeModes[0]?.defaultMaxMarks ?? 12);
+    setResult(null);
+  }, [spec, search.marks]);
 
-  // Sync state if direct grading search params arrive
   useEffect(() => {
     if (search.q) setQuestion(search.q);
-    if (search.text) setEssayText(search.text);
-    if (search.essayType === "8_legacy" || search.essayType === "legacy") {
-      setEssayCategory("8_legacy");
-      setMaxMark("8");
-    } else if (search.marks) {
-      setMaxMark(String(search.marks));
-      if (search.marks === 8) {
-        setEssayCategory(search.q && !isEvaluativeQuestion(search.q) ? "8_legacy" : "8_eval");
-      } else if (search.marks === 20) {
-        setEssayCategory("20");
-      } else {
-        setEssayCategory("12");
-      }
-    }
-  }, [search.q, search.text, search.marks, search.essayType]);
+  }, [search.q]);
 
-  const handleSelectSample = useCallback((sample: SampleEssay) => {
-    setQuestion(sample.question);
-    setEssayText(cleanMathDollarSigns(sample.essayText));
-    setMaxMark(sample.maxMark);
-    setEssayCategory(sample.tariff);
-    setActiveSampleId(sample.id);
-    setDiagrams([]);
-    setResult(null);
-    try {
-      localStorage.removeItem(DRAFT_STORAGE_KEY);
-      localStorage.removeItem("marginal_essay_draft_v1");
-    } catch {}
-    toast.success(`Loaded ${sample.shortLabel}! Hit "Mark this essay" below to evaluate.`);
-  }, [DRAFT_STORAGE_KEY, meQuery.data]);
-
-  const handleClearSample = useCallback(() => {
-    setQuestion("");
-    setEssayText("");
-    setActiveSampleId(null);
-    setDiagrams([]);
-    setResult(null);
-    try {
-      localStorage.removeItem(DRAFT_STORAGE_KEY);
-      localStorage.removeItem("marginal_essay_draft_v1");
-    } catch {}
-    toast.info("Sample cleared. You can now type or paste your own essay.");
-  }, [DRAFT_STORAGE_KEY]);
-
-  useEffect(() => {
-    if (search.sample) {
-      const sampleParam = String(search.sample);
-      const matchedSample =
-        SAMPLE_ESSAYS.find(
-          (s) => s.maxMark === sampleParam || s.id.toLowerCase().includes(sampleParam.toLowerCase()),
-        ) || SAMPLE_ESSAYS[0];
-
-      handleSelectSample(matchedSample);
-    }
-  }, [search.sample, handleSelectSample]);
-
-  const handleReturnToClassroom = async () => {
-    if (!search.assignmentId || !search.studentId || !search.classroomId || !result) return;
-    setIsReturningGrade(true);
-    try {
-      const feedback = (result.grading as any).overall_comment || result.grading.examiner_summary || "";
-      await gradeSubmissionFn({
+  const gradeFn = useServerFn(gradeSubjectWork);
+  const gradeMutation = useMutation({
+    mutationFn: () =>
+      gradeFn({
         data: {
-          assignmentId: search.assignmentId,
-          studentId: search.studentId,
-          classroomId: search.classroomId,
-          teacherScore: result.grading.total_mark,
-          teacherFeedback: feedback,
-          returnToStudent: true,
-        },
-      });
-      toast.success(`Grade returned to ${search.studentName || "student"} in Classroom!`);
-      navigate({
-        to: "/classes",
-      });
-    } catch (err: any) {
-      toast.error(err?.message || "Failed to return grade to student.");
-    } finally {
-      setIsReturningGrade(false);
-    }
-  };
-
-  const syncDraftFn = useServerFn(syncLiveEssayDraft);
-
-  // Autosave question, essay answer, and maxMark across page navigation & sync live draft to God Mode
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    try {
-      if (question.trim() || essayText.trim()) {
-        localStorage.setItem(
-          DRAFT_STORAGE_KEY,
-          JSON.stringify({
-            question,
-            essayText,
-            maxMark,
-            essayCategory,
-            updatedAt: Date.now(),
-          }),
-        );
-      }
-    } catch {}
-
-    const timer = window.setTimeout(() => {
-      if (question.trim() || essayText.trim()) {
-        void syncDraftFn({
-          data: {
-            question,
-            essayText,
-            maxMark: Number(maxMark) || 12,
-            wordCount: essayText.trim() ? essayText.trim().split(/\s+/).length : 0,
-          },
-        }).catch(() => {});
-      }
-    }, 2000);
-
-    return () => window.clearTimeout(timer);
-  }, [question, essayText, maxMark, syncDraftFn]);
-
-  // Load auto-drafted essay from Cambridge Chat if transferred
-  useEffect(() => {
-    try {
-      const prefillDraft = sessionStorage.getItem("marginal_prefill_draft");
-      const prefillQ = sessionStorage.getItem("marginal_prefill_q");
-      if (prefillDraft) {
-        setEssayText(prefillDraft);
-        sessionStorage.removeItem("marginal_prefill_draft");
-        toast.info("Auto-drafted Cambridge essay loaded into grader.");
-      }
-      if (prefillQ && !question) {
-        setQuestion(prefillQ);
-        sessionStorage.removeItem("marginal_prefill_q");
-      }
-    } catch {
-      // Ignore sessionStorage errors
-    }
-  }, [question]);
-  const [auditPass, setAuditPass] = useState(true);
-  // Spelling/grammar is a proofreading nicety, not a hard gate — some
-  // people want it every time, others (especially re-marking a script
-  // they've already proofread themselves) just want to mark straight away.
-  // Optional and on by default; turning it off skips the check entirely
-  // instead of forcing that extra round trip before marking can start.
-  const [spellCheckEnabled, setSpellCheckEnabled] = useState(true);
-  const [result, setResult] = useState<{ grading: Grading; essayId: string | null; question: string } | null>(null);
-
-  // A student can reference more than one diagram in the same essay (e.g. a
-  // supply/demand diagram AND a PPC diagram) — each attached diagram becomes
-  // its own [DIAGRAM: ...] tag, and all of them are joined together when the
-  // essay is submitted for marking.
-  const [diagrams, setDiagrams] = useState<AttachedDiagram[]>([]);
-  const [diagramDrawerOpen, setDiagramDrawerOpen] = useState(false);
-  const [diagramTrayExpanded, setDiagramTrayExpanded] = useState(false);
-  const [draggingDiagram, setDraggingDiagram] = useState<{ id: string; title: string } | null>(null);
-  const [hoveredDropSlot, setHoveredDropSlot] = useState<number | null>(null);
-  const [placementPickerDiagram, setPlacementPickerDiagram] = useState<{ id: string; title: string } | null>(null);
-  const [diagramSearch, setDiagramSearch] = useState("");
-  const [diagramFilterSection, setDiagramFilterSection] = useState<"all" | "Microeconomics" | "Macroeconomics" | "custom">("all");
-  const [isEditingAfterGrade, setIsEditingAfterGrade] = useState(false);
-  const [isDocDragging, setIsDocDragging] = useState(false);
-  const [ocrDrawerOpen, setOcrDrawerOpen] = useState(false);
-  const [markSchemeDrawerOpen, setMarkSchemeDrawerOpen] = useState(false);
-  const [settingsDrawerOpen, setSettingsDrawerOpen] = useState(false);
-  const [proofreadDrawerOpen, setProofreadDrawerOpen] = useState(false);
-  const [essayFont, setEssayFont] = useState<"serif" | "sans">("serif");
-
-  const essayInputRef = useRef<HTMLTextAreaElement>(null);
-  const questionInputRef = useRef<HTMLTextAreaElement>(null);
-
-  // Auto-launch guided spotlight tour for first-time visitors
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const tourDismissed =
-      localStorage.getItem("marginal_grade_tour_seen_v2") === "true" ||
-      localStorage.getItem("marginal_grade_tour_seen") === "true";
-    const forceTour = search.tour === "true";
-    if ((!tourDismissed || forceTour) && !result) {
-      const timer = setTimeout(() => {
-        setIsTourOpen(true);
-      }, 450);
-      return () => clearTimeout(timer);
-    }
-  }, [result, search.tour]);
-
-  // Auto-resize essay textarea to feel like an authentic document without layout jitter
-  const adjustTextareaHeight = useCallback(() => {
-    const el = essayInputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(520, el.scrollHeight)}px`;
-  }, []);
-
-  // Auto-resize question textarea smoothly without layout jitter
-  const adjustQuestionHeight = useCallback(() => {
-    const el = questionInputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.max(48, el.scrollHeight)}px`;
-  }, []);
-
-  const [previewDiagram, setPreviewDiagram] = useState<DiagramEntry | null>(null);
-
-  // Directly parse all diagram references in brackets, e.g. (Maximum price), (J-curve)
-  const inTextDiagrams = useMemo(() => {
-    return extractDiagramReferences(essayText);
-  }, [essayText]);
-
-  // Unified syllabus paragraph blocks for clean script rendering & diagram slots
-  const paragraphBlocks = useMemo(() => {
-    if (!essayText.trim()) return [];
-    return parseParagraphBlocks(essayText, inTextDiagrams.matches);
-  }, [essayText, inTextDiagrams.matches]);
-
-  // Split essay into text paragraphs excluding diagram tags (used for interactive drop target slots)
-  const textParagraphs = useMemo(() => {
-    if (!essayText.trim()) return [];
-    return paragraphBlocks
-      .filter((b) => !b.isDiagram)
-      .map((b) => ({ index: b.index, raw: b.text, isDiagram: false }));
-  }, [paragraphBlocks]);
-
-  function getDiagramPlacementDescription(matchText: string): {
-    description: string;
-    canMoveEarlier: boolean;
-    canMoveLater: boolean;
-  } {
-    const idx = essayText.indexOf(matchText);
-    if (idx < 0) {
-      return {
-        description: "Positioned in candidate script",
-        canMoveEarlier: false,
-        canMoveLater: false,
-      };
-    }
-    const before = essayText.slice(0, idx);
-    const after = essayText.slice(idx + matchText.length);
-    const parasBefore = before
-      .trim()
-      .split(/\n\s*\n/)
-      .filter((p) => p.trim().length > 0 && !/^\s*\((?:Diagram:\s*)?[^)]+\)\s*$/i.test(p.trim()));
-    const parasAfter = after
-      .trim()
-      .split(/\n\s*\n/)
-      .filter((p) => p.trim().length > 0 && !/^\s*\((?:Diagram:\s*)?[^)]+\)\s*$/i.test(p.trim()));
-
-    const canMoveEarlier = parasBefore.length > 0;
-    const canMoveLater = parasAfter.length > 0;
-
-    if (parasBefore.length === 0) {
-      return {
-        description: "Positioned at beginning of essay (Before Paragraph 1)",
-        canMoveEarlier: false,
-        canMoveLater,
-      };
-    }
-
-    if (parasAfter.length === 0) {
-      return {
-        description: `Positioned after Paragraph ${parasBefore.length} (at end of essay)`,
-        canMoveEarlier,
-        canMoveLater: false,
-      };
-    }
-
-    return {
-      description: `Positioned between Paragraph ${parasBefore.length} and Paragraph ${parasBefore.length + 1}`,
-      canMoveEarlier,
-      canMoveLater,
-    };
-  }
-
-  const maxAllowedDiagrams = essayCategory === "20" ? 2 : 1;
-  const totalActiveDiagrams = diagrams.length + inTextDiagrams.matches.length;
-
-  function canAttachAnotherDiagram(): boolean {
-    if (totalActiveDiagrams >= maxAllowedDiagrams) {
-      toast.info(
-        maxAllowedDiagrams === 1
-          ? "8-mark and 12-mark essays use at most 1 diagram. Remove your current diagram first if you wish to replace it."
-          : "20-mark essays use at most 2 diagrams. Remove an existing diagram first if you wish to replace it.",
-      );
-      return false;
-    }
-    return true;
-  }
-
-  function handleDropAtSlot(slotIndex: number, diagramTitle: string, catalogId?: string) {
-    const cleanTitle = diagramTitle.trim();
-    if (!cleanTitle) return;
-    if (!canAttachAnotherDiagram()) {
-      setDraggingDiagram(null);
-      setHoveredDropSlot(null);
-      setPlacementPickerDiagram(null);
-      return;
-    }
-
-    const tagToInsert = `(Diagram: ${cleanTitle})`;
-    const rawParas = essayText
-      .split(/\n\s*\n/)
-      .map((p) => p.trim())
-      .filter((p) => p.length > 0);
-
-    if (rawParas.length === 0) {
-      setEssayText(`${tagToInsert}\n\n`);
-    } else {
-      const textOnly = rawParas.filter((p) => !/^\s*\((?:Diagram:\s*)?[^)]+\)\s*$/i.test(p));
-      let newParas: string[] = [];
-
-      if (slotIndex <= 0) {
-        newParas = [tagToInsert, ...rawParas];
-      } else if (slotIndex >= textOnly.length) {
-        newParas = [...rawParas, tagToInsert];
-      } else {
-        const targetText = textOnly[slotIndex - 1];
-        const targetIdx = rawParas.indexOf(targetText);
-        if (targetIdx >= 0) {
-          newParas = [
-            ...rawParas.slice(0, targetIdx + 1),
-            tagToInsert,
-            ...rawParas.slice(targetIdx + 1),
-          ];
-        } else {
-          newParas = [...rawParas, tagToInsert];
-        }
-      }
-
-      setEssayText(cleanMathDollarSigns(newParas.join("\n\n")));
-    }
-
-    setDraggingDiagram(null);
-    setHoveredDropSlot(null);
-    setPlacementPickerDiagram(null);
-
-    const slotLabel =
-      slotIndex <= 0
-        ? "at beginning of essay"
-        : slotIndex >= textParagraphs.length
-        ? "at end of essay"
-        : `after Paragraph ${slotIndex}`;
-    toast.success(`Positioned (Diagram: ${cleanTitle}) ${slotLabel}!`);
-  }
-
-  function insertDiagramAtCursor(entry: DiagramEntry | { id: string; title: string }) {
-    if (!canAttachAnotherDiagram()) return;
-    const textarea = essayInputRef.current;
-    const tagToInsert = ` (Diagram: ${entry.title}) `;
-    if (textarea && document.activeElement === textarea && textarea.selectionStart > 0) {
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd ?? start;
-      const newText = essayText.slice(0, start) + tagToInsert + essayText.slice(end);
-      setEssayText(cleanMathDollarSigns(newText));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + tagToInsert.length, start + tagToInsert.length);
-      }, 50);
-    } else {
-      setEssayText((prev: string) => {
-        const trimmed = cleanMathDollarSigns(prev).trim();
-        return trimmed ? `${trimmed}\n\n(Diagram: ${entry.title})\n\n` : `(Diagram: ${entry.title})\n\n`;
-      });
-    }
-    setDiagramDrawerOpen(false);
-    toast.success(`Positioned (Diagram: ${entry.title}) in candidate script`);
-  }
-
-  function insertCatalogDiagram(entry: DiagramEntry) {
-    insertDiagramAtCursor(entry);
-  }
-
-  const [customDiagramTitle, setCustomDiagramTitle] = useState("");
-  const [customDiagramNotes, setCustomDiagramNotes] = useState("");
-
-  function insertCustomDiagram(titleToInsert: string, notesToInsert?: string) {
-    const cleanTitle = titleToInsert.trim();
-    if (!cleanTitle) {
-      toast.error("Please enter a diagram title.");
-      return;
-    }
-    if (!canAttachAnotherDiagram()) return;
-    const textarea = essayInputRef.current;
-    const tagToInsert = ` (Diagram: ${cleanTitle}) `;
-    if (textarea && document.activeElement === textarea && textarea.selectionStart > 0) {
-      const start = textarea.selectionStart;
-      const end = textarea.selectionEnd ?? start;
-      const newText = essayText.slice(0, start) + tagToInsert + essayText.slice(end);
-      setEssayText(cleanMathDollarSigns(newText));
-      setTimeout(() => {
-        textarea.focus();
-        textarea.setSelectionRange(start + tagToInsert.length, start + tagToInsert.length);
-      }, 50);
-    } else {
-      setEssayText((prev: string) => {
-        const trimmed = cleanMathDollarSigns(prev).trim();
-        return trimmed ? `${trimmed}\n\n(Diagram: ${cleanTitle})` : `(Diagram: ${cleanTitle})\n\n`;
-      });
-    }
-
-    setCustomDiagramTitle("");
-    setCustomDiagramNotes("");
-    setDiagramDrawerOpen(false);
-    toast.success(`Positioned custom (Diagram: ${cleanTitle}) in candidate script`);
-  }
-
-  const [isDraggingOverTextarea, setIsDraggingOverTextarea] = useState(false);
-
-  function moveDiagramEarlier(matchText: string) {
-    const idx = essayText.indexOf(matchText);
-    if (idx <= 0) {
-      toast.info("Diagram is already at the beginning of the essay.");
-      return;
-    }
-    const before = essayText.slice(0, idx);
-    const after = essayText.slice(idx + matchText.length);
-    const paragraphsBefore = before.trim().split(/\n\s*\n/);
-    if (paragraphsBefore.length <= 1) {
-      const newText = `${matchText.trim()}\n\n${paragraphsBefore.join("\n\n")}${after ? `\n\n${after.trim()}` : ""}`;
-      setEssayText(cleanMathDollarSigns(newText));
-      toast.success("Moved diagram earlier in essay.");
-      return;
-    }
-    const lastPara = paragraphsBefore.pop();
-    const newBefore = paragraphsBefore.join("\n\n");
-    const newText = `${newBefore ? `${newBefore}\n\n` : ""}${matchText.trim()}\n\n${lastPara}${after ? `\n\n${after.trim()}` : ""}`;
-    setEssayText(cleanMathDollarSigns(newText));
-    toast.success("Moved diagram earlier in essay.");
-  }
-
-  function moveDiagramLater(matchText: string) {
-    const idx = essayText.indexOf(matchText);
-    if (idx < 0) return;
-    const before = essayText.slice(0, idx);
-    const after = essayText.slice(idx + matchText.length);
-    const paragraphsAfter = after.trim().split(/\n\s*\n/);
-    if (paragraphsAfter.length === 0 || !paragraphsAfter[0]) {
-      toast.info("Diagram is already at the end of the essay.");
-      return;
-    }
-    const firstParaAfter = paragraphsAfter.shift();
-    const restAfter = paragraphsAfter.join("\n\n");
-    const newText = `${before ? `${before.trim()}\n\n` : ""}${firstParaAfter}\n\n${matchText.trim()}${restAfter ? `\n\n${restAfter.trim()}` : ""}`;
-    setEssayText(cleanMathDollarSigns(newText));
-    toast.success("Moved diagram later in essay.");
-  }
-
-  function removeDiagramFromEssay(matchText: string) {
-    const newText = essayText.replace(matchText, "").replace(/\n\s*\n\s*\n/g, "\n\n").trim();
-    setEssayText(cleanMathDollarSigns(newText));
-    toast.info("Removed diagram from script.");
-  }
-
-  const filteredDiagrams = useMemo(() => {
-    const q = diagramSearch.trim().toLowerCase();
-    return DIAGRAMS.filter((d) => {
-      if (diagramFilterSection !== "all" && diagramFilterSection !== "custom") {
-        if (d.section !== diagramFilterSection) return false;
-      }
-      if (!q) return true;
-      return (
-        d.title.toLowerCase().includes(q) ||
-        d.topic.toLowerCase().includes(q) ||
-        d.represents.toLowerCase().includes(q) ||
-        d.whyUsed.toLowerCase().includes(q)
-      );
-    });
-  }, [diagramSearch, diagramFilterSection]);
-
-  const [markSchemeImages, setMarkSchemeImages] = useState<MarkSchemeImage[]>([]);
-  const [diagramMode, setDiagramMode] = useState<"none" | "upload" | "library" | "url">("none");
-  const [diagramLibraryId, setDiagramLibraryId] = useState<string>("");
-  const [diagramUrl, setDiagramUrl] = useState("");
-  const diagramFileInputRef = useRef<HTMLInputElement>(null);
-  const diagramCameraInputRef = useRef<HTMLInputElement>(null);
-  const [isDiagramDragging, setIsDiagramDragging] = useState(false);
-  const [diagramSectionOpen, setDiagramSectionOpen] = useState(false);
-  const [diagramPromptOpen, setDiagramPromptOpen] = useState(false);
-  const [isDiagramHighlighted, setIsDiagramHighlighted] = useState(false);
-  const diagramSectionRef = useRef<HTMLDivElement>(null);
-  const [markSchemeSectionOpen, setMarkSchemeSectionOpen] = useState(false);
-  const [settingsSectionOpen, setSettingsSectionOpen] = useState(false);
-  const [activeAccessory, setActiveAccessory] = useState<"none" | "handwriting" | "diagrams" | "markscheme" | "settings">("none");
-
-  const handleOpenDiagramSection = useCallback(() => {
-    setDiagramDrawerOpen(true);
-    setActiveAccessory("diagrams");
-    setDiagramSectionOpen(true);
-    setDiagramMode((current) => (current === "none" ? "upload" : current));
-    setIsDiagramHighlighted(true);
-    window.setTimeout(() => setIsDiagramHighlighted(false), 3500);
-    toast.info("Curate a Cambridge diagram or upload your hand-drawn graph.");
-  }, []);
-
-  useEffect(() => {
-    if (diagrams.length > 0) setDiagramSectionOpen(true);
-  }, [diagrams.length]);
-
-  useEffect(() => {
-    if (markSchemeImages.length > 0) setMarkSchemeSectionOpen(true);
-  }, [markSchemeImages.length]);
-
-  const handlePasteEssay = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text) {
-        let cleaned = cleanMathDollarSigns(text);
-        if (cleaned.split(/\s+/).length >= 60 && !cleaned.includes("\n\n")) {
-          cleaned = autoParagraphText(cleaned);
-        }
-        setEssayText((current: string) => (current.trim() ? `${current.trim()}\n\n${cleaned}` : cleaned));
-        setWritingCheck(null);
-        toast.success("Pasted clipboard text into essay.");
-      }
-    } catch {
-      toast.info("Please use Ctrl+V to paste your text directly into the box.");
-    }
-  };
-
-  const [writingCheck, setWritingCheck] = useState<WritingCheck | null>(null);
-  const [checkedTextSnapshot, setCheckedTextSnapshot] = useState<string | null>(null);
-  const [grammarCheckEngine, setGrammarCheckEngine] = useState<"in_house" | "ai">("in_house");
-  const resultRef = useRef<HTMLDivElement>(null);
-
-  const diagramLibraryQuery = useQuery({
-    queryKey: ["diagram-library"],
-    queryFn: () => listDiagrams(),
-    staleTime: 10 * 60_000,
-  });
-
-  const describeDiagramImageMutation = useMutation({
-    mutationFn: ({ image, label }: { image: string; label?: string }) =>
-      describeDiagramImg({ data: { image } }).then((res) => ({ ...res, label, image })),
-    onSuccess: (data) => {
-      // Extract the real economics diagram name from `[DIAGRAM: <name> | ...]` instead of raw filename like `Image.png`
-      const parsedHead = data.tag
-        ?.match(/^\[\s*DIAGRAM\s*:\s*([^\]|]+)/i)?.[1]
-        ?.trim();
-      const fallbackLabel = (data.label || "Uploaded Diagram").replace(/\.[^/.]+$/, "");
-      const cleanLabel =
-        parsedHead && !/^(?:none|image|photo|picture|custom)$/i.test(parsedHead)
-          ? parsedHead
-          : fallbackLabel;
-
-      setDiagrams((current) => [
-        ...current.slice(0, Math.max(0, maxAllowedDiagrams - 1)),
-        { id: crypto.randomUUID(), label: cleanLabel, tag: data.tag, imageUrl: data.image },
-      ]);
-      // Do NOT inject `(Diagram: Image)` into essayText — `diagrams` already carries the full structured `[DIAGRAM: ...]` tag cleanly!
-      setDiagramMode("none");
-      setDiagramDrawerOpen(false);
-      toast.success(`Diagram "${cleanLabel}" analyzed and attached.`);
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
-  const describeDiagramUrlMutation = useMutation({
-    mutationFn: (url: string) => describeDiagramLink({ data: { url } }).then((res) => ({ ...res, url })),
-    onSuccess: (data) => {
-      const parsedHead = data.tag?.match(/^\[\s*DIAGRAM\s*:\s*([^\]|]+)/i)?.[1]?.trim() || "Diagram from URL";
-      setDiagrams((current) => [
-        ...current.slice(0, Math.max(0, maxAllowedDiagrams - 1)),
-        { id: crypto.randomUUID(), label: parsedHead, tag: data.tag, imageUrl: data.url },
-      ]);
-      setDiagramUrl("");
-      setDiagramMode("none");
-      setDiagramDrawerOpen(false);
-      toast.success("Diagram read and attached to your essay.");
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
-  function handleDiagramFiles(files: FileList | File[] | null | undefined) {
-    if (!files || files.length === 0) return;
-    if (!canAttachAnotherDiagram()) return;
-    const remainingSlots = Math.max(0, maxAllowedDiagrams - totalActiveDiagrams);
-    const fileArray = Array.from(files).slice(0, Math.max(1, remainingSlots));
-    if (files.length > fileArray.length) {
-      toast.info(
-        `Only ${fileArray.length} diagram image allowed for this ${maxMark}-mark tariff (extra files skipped).`,
-      );
-    }
-    for (const file of fileArray) {
-      const isImage =
-        file.type.startsWith("image/") ||
-        /\.(jpe?g|png|webp|heic|heif|bmp|gif|avif|tiff?)$/i.test(file.name);
-      if (!isImage) {
-        toast.error(`${file.name} is not an image file (PNG, JPEG, WebP, HEIC).`);
-        continue;
-      }
-      const reader = new FileReader();
-      reader.onload = () => {
-        const dataUrl = reader.result as string;
-        describeDiagramImageMutation.mutate({ image: dataUrl, label: file.name });
-      };
-      reader.onerror = () => toast.error(`Could not read diagram image: ${file.name}`);
-      reader.readAsDataURL(file);
-    }
-  }
-
-  const runInHouseCheck = useCallback(() => {
-    if (!essayText.trim() || essayText.trim().split(/\s+/).length < 5) {
-      toast.info("Please write at least a few sentences before running grammar check.");
-      return;
-    }
-    const sentences = splitSentences(essayText);
-    const rawIssues = analyzeGrammarAndMechanics(sentences);
-    // Explicit safeguard: Never flag capital "I"
-    const safeIssues = rawIssues.filter((iss) => iss.original.trim() !== "I");
-
-    let workingText = essayText;
-    for (const iss of safeIssues) {
-      if (iss.original && iss.suggestion && iss.original !== iss.suggestion) {
-        workingText = workingText.split(iss.original).join(iss.suggestion);
-      }
-    }
-
-    const formattedIssues: WritingIssue[] = safeIssues.map((iss) => ({
-      original: iss.original,
-      suggestion: iss.suggestion,
-      type: iss.category === "grammar" ? "grammar" : "spelling",
-      context: iss.context,
-      explanation: iss.explanation,
-    }));
-
-    setWritingCheck({
-      issues: formattedIssues,
-      correctedText: workingText,
-      clean: formattedIssues.length === 0,
-      engine: "in_house",
-    });
-    setCheckedTextSnapshot(essayText);
-    if (formattedIssues.length === 0) {
-      toast.success("In-House Engine: No grammar issues or economic misconceptions found.");
-    } else {
-      toast.info(`In-House Engine: Found ${formattedIssues.length} suggestion${formattedIssues.length === 1 ? "" : "s"}.`);
-    }
-  }, [essayText]);
-
-  const checkMutation = useMutation({
-    mutationFn: () => checkWriting({ data: { essayText } }),
-    onSuccess: (data) => {
-      // Safeguard: Filter out any accidental capital "I" issue
-      const issues = (data.issues as WritingIssue[]).filter((iss) => iss.original.trim() !== "I");
-      setWritingCheck({
-        issues,
-        correctedText: data.correctedText,
-        clean: issues.length === 0,
-        engine: "ai",
-      });
-      setCheckedTextSnapshot(essayText);
-      if (issues.length === 0) toast.success("AI Proofreader: No spelling or grammar issues found.");
-    },
-    onError: (error: Error) => toast.error(error.message),
-  });
-
-  const mutation = useMutation({
-    mutationFn: (overrideCat?: EssayCategory) => {
-      const effectiveCategory: EssayCategory = overrideCat ?? essayCategory;
-      const effectiveMaxMark =
-        effectiveCategory === "8_legacy" || effectiveCategory === "8_eval"
-          ? 8
-          : effectiveCategory === "20"
-            ? 20
-            : 12;
-      const cap = effectiveMaxMark >= 20 ? 2 : 1;
-
-      // Send clean student prose without expanding tags twice on client + server;
-      // server-side `gradeEssaySubmission` expands inline `(Diagram: ...)` and attaches capped tags cleanly.
-      const cleanEssay = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(essayText));
-      const cappedAttachedTags = capAndDeduplicateDiagramTags(
-        diagrams.map((d) => d.tag),
-        cap,
-      );
-      const diagramRef = cappedAttachedTags.length > 0 ? cappedAttachedTags.join("\n\n") : undefined;
-
-      const reuseEssayId =
-        result?.essayId && result.question.trim() === question.trim()
-          ? result.essayId
-          : undefined;
-
-      return grade({
-        data: {
-          question,
-          essayText: cleanEssay,
-          maxMark: effectiveMaxMark,
-          essayType: effectiveCategory,
-          essayId: reuseEssayId,
-          auditPass,
-          diagramReference: diagramRef,
+          subject,
+          topicSlug: search.topic,
+          question: question.trim(),
+          studentAnswer: studentAnswer.trim(),
+          maxMark,
+          caseContext: caseContext.trim() || undefined,
           markSchemeImageDataUrls:
-            markSchemeImages.length > 0 ? markSchemeImages.map((img) => img.dataUrl) : undefined,
+            msImages.length > 0 ? msImages.map((m) => m.dataUrl) : undefined,
         },
-      });
+      }),
+    onSuccess: (res) => {
+      setResult(res.result);
+      queryClient.invalidateQueries({ queryKey: ["subject-dashboard", subject] });
+      toast.success(`Graded: ${res.result.totalMark}/${res.result.maxMark}`);
     },
-    onSuccess: (data) => {
-      setResult({ grading: data.grading as Grading, essayId: data.essayId, question: question.trim() });
-      setIsEditingAfterGrade(false);
-      queryClient.invalidateQueries({ queryKey: ["essays"] });
-      if (data.essayId) {
-        queryClient.invalidateQueries({ queryKey: ["essay", data.essayId] });
-      }
-      queryClient.invalidateQueries({ queryKey: ["review-essays"] });
-      queryClient.invalidateQueries({ queryKey: ["review-panel"] });
-      queryClient.invalidateQueries({ queryKey: ["progress"] });
-      try {
-        localStorage.removeItem(DRAFT_STORAGE_KEY);
-      } catch {}
-      toast.success(`Marked ${data.grading.total_mark}/${data.grading.max_mark}`);
-      setTimeout(() => {
-        document.getElementById("candidate-report-header")?.scrollIntoView({ behavior: "smooth", block: "start" });
-      }, 150);
-    },
-    onError: (error: Error) => {
-      toast.error(error?.message || "Grading failed. Please try again.", {
-        duration: 5000,
-      });
+    onError: (err) => {
+      toast.error(err instanceof Error ? err.message : "Could not grade work");
     },
   });
 
-  // Re-measure essay & question textareas whenever content, font, or editor visibility changes
-  // (e.g. clicking "Edit & Re-Grade" or returning from a pending/failed grading pass remounts both textareas).
-  useEffect(() => {
-    if (mutation.isPending || (result && !isEditingAfterGrade)) return;
-    adjustTextareaHeight();
-    const rafId = window.requestAnimationFrame(() => {
-      adjustTextareaHeight();
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [essayText, essayFont, isEditingAfterGrade, result, mutation.isPending, adjustTextareaHeight]);
-
-  useEffect(() => {
-    if (mutation.isPending || (result && !isEditingAfterGrade)) return;
-    adjustQuestionHeight();
-    const rafId = window.requestAnimationFrame(() => {
-      adjustQuestionHeight();
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [question, isEditingAfterGrade, result, mutation.isPending, adjustQuestionHeight]);
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleResize = () => {
-      adjustTextareaHeight();
-      adjustQuestionHeight();
-    };
-    window.addEventListener("resize", handleResize);
-    let cancelled = false;
-    document.fonts?.ready?.then(() => {
-      if (!cancelled) handleResize();
-    });
-    return () => {
-      cancelled = true;
-      window.removeEventListener("resize", handleResize);
-    };
-  }, [adjustTextareaHeight, adjustQuestionHeight]);
-
-  useEffect(() => {
-    if (resultRef.current && (mutation.isPending || result)) {
-      if (typeof window !== "undefined" && window.innerWidth < 1024) {
-        resultRef.current.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
-    }
-  }, [mutation.isPending, result]);
-
-  const words = useMemo(() => countPureEssayWords(essayText), [essayText]);
-
-  // Any edit to the essay after a check invalidates it, so a stale "clean"
-  // result can never be carried into a since-edited essay.
-  const checkIsStale = writingCheck !== null && checkedTextSnapshot !== essayText;
-  const readyToMark = !spellCheckEnabled || (writingCheck !== null && !checkIsStale);
-
-  function applyLibraryDiagram(id: string) {
-    if (!canAttachAnotherDiagram()) return;
-    const entry = diagramLibraryQuery.data?.find((item) => item.id === id);
-    if (!entry) return;
-    const curves = entry.curveLabels.filter(Boolean).join(", ") || "not specified";
-    const tag =
-      `[DIAGRAM: ${entry.title} | axes: ${entry.yLabel} (y) / ${entry.xLabel} (x) | ` +
-      `curves: ${curves} | labels: as per the standard ${entry.title} diagram | ` +
-      `accuracy: reference diagram selected from the diagram library by the student — verify it is correctly applied to their written argument]`;
-    setDiagrams((current) => [
-      ...current.slice(0, Math.max(0, maxAllowedDiagrams - 1)),
-      { id: crypto.randomUUID(), label: entry.title, tag },
-    ]);
-    setDiagramLibraryId("");
-    setDiagramMode("none");
-  }
-
-  function removeDiagram(id: string) {
-    setDiagrams((current) => current.filter((d) => d.id !== id));
-  }
-
-  const activeTariffMismatch = useMemo(
-    () => checkTariffMismatch(essayCategory, detectedTariff),
-    [essayCategory, detectedTariff],
-  );
-
-  function handleMarkClick(options?: {
-    skipDiagramCheck?: boolean;
-    skipTariffCheck?: boolean;
-    overrideCategory?: EssayCategory;
-  }) {
-    if (mutation.isPending || checkMutation.isPending) return;
-    if (question.trim().length < 10) {
-      toast.error("Please enter the exam question (at least 10 characters) before grading.");
-      return;
-    }
-    const cleanEssayLen = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(essayText)).trim().length;
-    if (words < 20 || cleanEssayLen < 40) {
-      toast.error("Your essay must be at least 20 words (40+ characters) before grading.");
-      return;
-    }
-
-    const effectiveCategory = options?.overrideCategory ?? essayCategory;
-
-    // 1. Tariff mismatch guard: catch accidental 8m-in-12m / 12m-in-8m / 20m-in-12m before grading!
-    if (!options?.skipTariffCheck && !options?.overrideCategory && activeTariffMismatch?.hasMismatch) {
-      setTariffMismatchOpen(true);
-      return;
-    }
-
-    // 2. Prompt for diagram ONLY when the question explicitly requests a diagram ("With the help of a diagram...")
-    const { matches } = extractDiagramReferences(essayText);
-    const hasAnyDiagram = diagrams.length > 0 || matches.length > 0;
-
-    if (!options?.skipDiagramCheck && questionRequiresDiagram(question) && !hasAnyDiagram) {
-      setDiagramPromptOpen(true);
-      return;
-    }
-
-    mutation.mutate(effectiveCategory);
-  }
-
-  const tourSteps: TourStep[] = useMemo(
-    () => [
-      {
-        targetId: "tour-sample-banner",
-        title: "1-Click Interactive Sandbox",
-        description:
-          "Welcome to Marginal! Want to see how the examiner marks an essay with 1 click? Click 'Load 12M Sample' anytime to test the OCR, diagrams, and Cambridge marks instantly.",
-        badge: "Interactive Demo",
-        actionHint: "Click 'Load 12M Sample' to test right now!",
-      },
-      {
-        targetId: "tour-question",
-        title: "1. Exam Question & Command Words",
-        description:
-          "Enter or paste any Cambridge 9708 question. Marginal detects command words ('Explain', 'Discuss', 'Assess', 'Evaluate') to calibrate AO1, AO2, and AO3 quotas automatically.",
-        badge: "Question Box",
-        actionHint: "Supports AS Level (8m, 12m) and A2 Level (20m) questions.",
-      },
-      {
-        targetId: "tour-tariff",
-        title: "2. Mark Tariff Level",
-        description:
-          "Pick the mark tariff (8m, 12m, or 20m). The examiner adjusts Knowledge (AO1), Analysis (AO2), and Evaluation (AO3) mark distribution accordingly.",
-        badge: "Cambridge Tariff",
-      },
-      {
-        targetId: "tour-ocr",
-        title: "3. Import Handwriting (Vision OCR)",
-        description:
-          "Have a handwritten mock exam paper or school notebook? Click 'Import Handwriting' to snap a photo or upload pages — Vision OCR extracts candidate text and diagrams automatically!",
-        badge: "Handwriting OCR",
-        actionHint: "Fast photo extraction without typing.",
-      },
-      {
-        targetId: "tour-diagrams",
-        title: "4. Economics Diagrams & Curve Shifts",
-        description:
-          "Attach diagrams to boost AO2 marks! Upload hand-drawn graph photos or insert curve tokens (e.g. [DIAGRAM: Tax shift MPC > MSC]). The examiner audits axes, equilibrium shifts, and welfare losses.",
-        badge: "Vector CAD",
-      },
-      {
-        targetId: "tour-essay",
-        title: "5. Candidate Essay Manuscript",
-        description:
-          "Type or edit your response here. Real-time word count tracks your progress, and paragraphs format automatically.",
-        badge: "Candidate Script",
-        actionHint: "Shortcut: Press Ctrl + Enter from anywhere to start marking.",
-      },
-      {
-        targetId: "tour-submit",
-        title: "6. Run Cambridge Examiner!",
-        description:
-          "Hit 'Mark Essay' to run our Cambridge examiner pipeline. You'll receive official AO marks, band descriptors, and a full side-by-side Examiner Report alongside your essay!",
-        badge: "Dual AI Examiner",
-        actionHint: "Click to start evaluation when ready.",
-      },
-    ],
-    [],
-  );
+  const insertSymbol = (sym: string) => {
+    setStudentAnswer((prev) => (prev ? `${prev}${prev.endsWith(" ") || prev.endsWith("\n") ? "" : " "}${sym}` : sym));
+  };
 
   return (
-    <>
-      <PageHeader
-        title="Mark an essay"
-        description="Marked to Cambridge 9708 standards, grounded in your syllabus and coursebooks."
-        action={
-          <div className="flex items-center gap-2">
-            <Button
+    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8 space-y-8">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/50 pb-5">
+        <div>
+          <div className="text-[11px] font-mono uppercase tracking-wider text-muted-foreground">
+            {spec.name} · {spec.code}
+          </div>
+          <h1 className="text-2xl font-semibold tracking-tight mt-0.5">Grade Studio</h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {subject === "economics" && (
+            <>
+              <Button asChild variant="outline" size="sm" className="h-7 text-xs">
+                <Link to="/live-examiner">
+                  Live Draft <ArrowUpRight className="size-3 ml-1" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="h-7 text-xs">
+                <Link to="/data-response">
+                  Data Response <ArrowUpRight className="size-3 ml-1" />
+                </Link>
+              </Button>
+              <Button asChild variant="outline" size="sm" className="h-7 text-xs">
+                <Link to="/full-paper">
+                  Timed Paper <ArrowUpRight className="size-3 ml-1" />
+                </Link>
+              </Button>
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Mode & Quick Prompts */}
+      <div className="space-y-3">
+        {spec.gradeModes.length > 1 && (
+          <div className="inline-flex items-center rounded-xl border border-border/60 bg-card/50 p-1">
+            {spec.gradeModes.map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setModeId(m.id);
+                  setMaxMark(m.defaultMaxMarks);
+                }}
+                className={cn(
+                  "px-3 py-1 rounded-lg text-xs font-medium transition-colors cursor-pointer",
+                  modeId === m.id
+                    ? "bg-muted text-foreground font-semibold"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {spec.quickPrompts.map((qp) => (
+            <button
+              key={qp.label}
               type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setIsTourOpen(true)}
-              className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground border-border/80 rounded-xl cursor-pointer gap-1.5"
+              onClick={() => {
+                setQuestion(qp.question);
+                setMaxMark(qp.maxMarks);
+              }}
+              className="text-xs px-2.5 py-1 rounded-full border border-border/60 text-muted-foreground hover:text-foreground hover:border-border transition-colors cursor-pointer"
             >
-              <HelpCircle className="size-3.5 text-primary" />
-              <span>How It Works</span>
-            </Button>
-            {activeSampleId ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onClick={handleClearSample}
-                className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground gap-1.5 rounded-xl cursor-pointer"
-              >
-                <X className="size-3.5" />
-                <span>Clear Sample</span>
-              </Button>
+              Load: {qp.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Clean Single-Column Grading Workspace */}
+      <div className="space-y-5 rounded-2xl border border-border/70 bg-card/40 p-5 sm:p-6">
+        <div className="grid grid-cols-1 sm:grid-cols-[1fr_120px] gap-3">
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-muted-foreground">Exam Question</label>
+            <Textarea
+              value={question}
+              onChange={(e) => setQuestion(e.target.value)}
+              rows={2}
+              placeholder={`Paste your ${spec.name} (${spec.code}) question...`}
+              className="resize-none bg-background text-sm"
+            />
+          </div>
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-muted-foreground">Max Marks</label>
+            <select
+              value={maxMark}
+              onChange={(e) => setMaxMark(Number(e.target.value))}
+              className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm font-mono"
+            >
+              {activeMode.allowedMarks.map((m) => (
+                <option key={m} value={m}>
+                  {m} marks
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {activeMode.supportsCaseContext && (
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-muted-foreground">
+              Case Study / Extract Context (optional, boosts AO2 verification)
+            </label>
+            <Textarea
+              value={caseContext}
+              onChange={(e) => setCaseContext(e.target.value)}
+              rows={2}
+              placeholder="Paste case figures, business type, or extract facts..."
+              className="resize-none bg-background text-xs"
+            />
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-medium text-muted-foreground">
+              Your Working / Answer
+            </label>
+            <HandwritingUpload
+              onText={(text: string) =>
+                setStudentAnswer((prev) => (prev ? `${prev}\n\n${text}` : text))
+              }
+            />
+          </div>
+
+          {activeMode.supportsMathPad && (
+            <div className="flex flex-wrap items-center gap-1.5 pb-1">
+              {MATH_SYMBOLS.map((sym) => (
+                <button
+                  key={sym}
+                  type="button"
+                  onClick={() => insertSymbol(sym)}
+                  className="px-2 py-0.5 rounded border border-border/60 bg-background text-[11px] font-mono text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  {sym}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <Textarea
+            value={studentAnswer}
+            onChange={(e) => setStudentAnswer(e.target.value)}
+            rows={10}
+            placeholder={activeMode.placeholder}
+            className="bg-background text-sm font-sans leading-relaxed"
+          />
+        </div>
+
+        {activeMode.supportsMarkSchemeInput && (
+          <MarkSchemeScreenshots
+            images={msImages}
+            onAdd={(img) => setMsImages((prev) => [...prev, img])}
+            onRemove={(id) => setMsImages((prev) => prev.filter((m) => m.id !== id))}
+          />
+        )}
+
+        <div className="flex items-center justify-between gap-3 pt-2 border-t border-border/50">
+          <span className="text-[11px] text-muted-foreground">
+            {spec.engineKind === "symbolic_math"
+              ? "Symbolic equivalence + M/A/B + ECF enabled"
+              : spec.engineKind === "science_markpoint"
+                ? "Atomic mark-point + Accept/Reject + equation check enabled"
+                : "Multi-pass examiner + audit enabled"}
+          </span>
+          <Button
+            type="button"
+            disabled={
+              gradeMutation.isPending ||
+              question.trim().length < 8 ||
+              studentAnswer.trim().length < 10
+            }
+            onClick={() => gradeMutation.mutate()}
+          >
+            {gradeMutation.isPending ? (
+              <>
+                <Loader2 className="size-4 mr-2 animate-spin" />
+                Marking...
+              </>
             ) : (
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => handleSelectSample(SAMPLE_ESSAYS[0])}
-                className="h-8 px-3 text-xs font-semibold bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl shadow-xs gap-1.5 cursor-pointer"
-              >
-                <Wand2 className="size-3.5" />
-                <span>Try 12M Sample</span>
-              </Button>
+              <>
+                <PenLine className="size-4 mr-2" />
+                Grade Work
+              </>
             )}
-          </div>
-        }
-      />
+          </Button>
+        </div>
+      </div>
 
-      {isDirectGradingMode && (
-        <div className="px-3.5 pt-3 pb-0 sm:px-6 sm:pt-4 md:px-8">
-          <div className="p-4 rounded-2xl bg-gradient-to-r from-purple-950/80 via-indigo-950/80 to-purple-950/80 border border-purple-500/40 shadow-xl flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-purple-600/30 border border-purple-500/50 flex items-center justify-center text-purple-300 shrink-0">
-                <GraduationCap className="h-5 w-5" />
+      {/* Results Panel */}
+      {result && (
+        <div className="space-y-6 rounded-2xl border border-border/70 bg-card/60 p-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/50 pb-5">
+            <div>
+              <div className="text-xs font-mono text-muted-foreground">
+                {spec.name} · {result.band}
               </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-bold uppercase tracking-wider text-purple-300">
-                    Teacher Direct Grading Desk
-                  </span>
-                  <Badge className="bg-purple-900/80 text-purple-200 border-purple-700 text-[10px]">
-                    Class Assignment Submission
-                  </Badge>
-                </div>
-                <p className="text-sm font-semibold text-white mt-0.5">
-                  Directly evaluating submission for:{" "}
-                  <strong className="text-purple-300">{search.studentName || "Student"}</strong>
-                </p>
+              <div className="text-3xl font-semibold tracking-tight mt-1 font-mono">
+                {result.totalMark} / {result.maxMark}{" "}
+                <span className="text-base font-normal text-muted-foreground">
+                  ({result.percentage}%)
+                </span>
               </div>
             </div>
+            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+              <ShieldCheck className="size-4 text-emerald-500" />
+              <span>
+                {result.audited ? "Audited" : "Graded"} · {Math.round(result.confidence * 100)}% conf.
+              </span>
+            </div>
+          </div>
 
-            <div className="flex items-center gap-2">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  navigate({
-                    to: "/classes",
-                  })
-                }
-                className="border-purple-700/60 text-purple-200 hover:text-white hover:bg-purple-900/40 text-xs"
+          {/* Deterministic Verification Banner */}
+          <div className="rounded-xl border border-border/60 bg-background/70 px-4 py-3 text-xs text-muted-foreground">
+            <strong className="text-foreground">Verification Audit:</strong>{" "}
+            {result.deterministicAuditSummary}
+          </div>
+
+          {/* Criteria Breakdown */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {result.criteriaBreakdown.map((c) => (
+              <div
+                key={c.key}
+                className="rounded-xl border border-border/60 bg-background/60 p-3.5 space-y-1"
               >
-                Back to Classroom
-              </Button>
-            </div>
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-mono font-semibold">{c.code}</span>
+                  <span className="font-mono font-semibold">
+                    {c.awarded}/{c.outOf}
+                  </span>
+                </div>
+                <div className="text-[11px] font-medium text-foreground">{c.name}</div>
+                <p className="text-[11px] text-muted-foreground leading-relaxed">{c.comment}</p>
+              </div>
+            ))}
           </div>
+
+          {/* Examiner Summary */}
+          <div className="space-y-1.5">
+            <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              Examiner Verdict
+            </h3>
+            <p className="text-sm leading-relaxed text-foreground/90">{result.examinerSummary}</p>
+          </div>
+
+          {/* Mark-Point Annotations */}
+          {result.markPoints.length > 0 && (
+            <div className="space-y-2.5">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                Line-by-Line Mark Breakdown
+              </h3>
+              <div className="divide-y divide-border/50 rounded-xl border border-border/60 bg-background/60">
+                {result.markPoints.map((mp, idx) => (
+                  <div key={idx} className="p-3.5 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {mp.verdict === "credited" || mp.verdict === "ecf" ? (
+                          <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />
+                        ) : (
+                          <XCircle className="size-3.5 text-rose-500 shrink-0" />
+                        )}
+                        <span className="font-mono font-semibold">{mp.code}</span>
+                        <span className="font-medium text-foreground">{mp.title}</span>
+                        {mp.verdict === "ecf" && (
+                          <Badge variant="outline" className="text-[10px]">
+                            ECF
+                          </Badge>
+                        )}
+                      </div>
+                      <span className="font-mono text-muted-foreground">
+                        {mp.awarded}/{mp.max}
+                      </span>
+                    </div>
+                    {mp.quote && (
+                      <blockquote className="border-l-2 border-border pl-2.5 text-muted-foreground italic">
+                        “{mp.quote}”
+                      </blockquote>
+                    )}
+                    <p className="text-foreground/85">{mp.explanation}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Actionable Fixes */}
+          {result.actionableFixes.length > 0 && (
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                How to Gain the Missing Marks
+              </h3>
+              <ul className="space-y-1.5 text-xs text-foreground/90">
+                {result.actionableFixes.map((fix, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <Sparkles className="size-3.5 text-muted-foreground shrink-0 mt-0.5" />
+                    <span>{fix}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {result.modelUpgrade && (
+            <div className="rounded-xl border border-border/60 bg-background/70 p-4 space-y-1.5">
+              <div className="text-xs font-semibold text-foreground">Full-Mark Model Upgrade</div>
+              <div className="text-xs text-foreground/90">
+                <RichAcademicRenderer content={result.modelUpgrade} />
+              </div>
+            </div>
+          )}
         </div>
       )}
-
-      {/* Top Google Docs Command Bar (Single-Row, Ultra-Refined, Non-Wrapping) */}
-      <div className="sticky top-[49px] lg:top-14 z-20 backdrop-blur-md bg-background/95 border-b border-border/60 py-2.5 px-3.5 sm:px-6 md:px-8">
-        <div className="max-w-5xl 2xl:max-w-6xl mx-auto flex items-center justify-between gap-3 flex-wrap">
-          {/* Left: Document Identity & Word count */}
-          <div className="flex items-center gap-2.5">
-            <div className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-            <span className="text-xs font-bold text-foreground">Candidate Script</span>
-            <span className="text-xs text-muted-foreground font-mono">
-              · {words} words
-            </span>
-            {hasProEngine ? (
-              <Badge className="hidden sm:inline-flex bg-primary/15 text-primary border-primary/30 text-[10px] font-mono">
-                V10-Frontier · Pro
-              </Badge>
-            ) : (
-              <Link
-                to="/payment"
-                search={{ tier: "pro", cycle: "monthly" }}
-                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-muted hover:bg-primary/10 border border-border/80 hover:border-primary/40 px-2 py-0.5 text-[10px] font-mono text-muted-foreground hover:text-primary transition-colors"
-                title="Free V10-Lite active — upgrade for V10-Frontier 9-channel max grading"
-              >
-                Free V10-Lite · Upgrade to Frontier
-              </Link>
-            )}
-          </div>
-
-          {/* Center: Cambridge Tariff Selector */}
-          <div id="tour-tariff" className="flex items-center gap-1 rounded-xl bg-muted/60 p-1 border border-border/40 overflow-x-auto">
-            {TARIFF_OPTIONS.map((opt) => {
-              const isSelected = essayCategory === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    manualTariffQuestionRef.current = question.trim();
-                    setEssayCategory(opt.value);
-                    setWritingCheck(null);
-                  }}
-                  className={cn(
-                    "flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition-all shrink-0 cursor-pointer",
-                    isSelected
-                      ? "bg-background text-foreground shadow-2xs font-bold ring-1 ring-border/40"
-                      : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <span>{opt.marks}</span>
-                  <span className="text-[10px] opacity-75 font-normal">({opt.badge})</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right: Essential Actions */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {/* Import Handwriting */}
-            <Button
-              id="tour-ocr"
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setOcrDrawerOpen(true)}
-              className="h-8 px-2.5 text-xs font-medium border-border/70 hover:bg-muted text-foreground gap-1.5 rounded-xl cursor-pointer"
-              title="Import handwritten pages"
-            >
-              <Camera className="size-3.5 text-primary" />
-              <span className="hidden sm:inline">Import Handwriting</span>
-            </Button>
-
-            {/* Proofread */}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={runInHouseCheck}
-              disabled={words < 5}
-              className="h-8 px-2.5 text-xs font-medium border-border/70 hover:bg-muted text-foreground gap-1.5 rounded-xl cursor-pointer"
-              title="Run Cambridge Economics Proofreading"
-            >
-              <Zap className="size-3.5 text-amber-500 fill-amber-500" />
-              <span className="hidden sm:inline">Proofread</span>
-            </Button>
-
-            {/* Settings & Mark Scheme Drawer */}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              onClick={() => setSettingsDrawerOpen(true)}
-              className="size-8 text-muted-foreground hover:text-foreground rounded-xl"
-              title="Examiner Settings & Vision Mark Scheme"
-            >
-              <SlidersHorizontal className="size-3.5" />
-            </Button>
-
-            {/* Primary Grade Button */}
-            <Button
-              id="tour-submit"
-              size="sm"
-              disabled={
-                mutation.isPending ||
-                checkMutation.isPending ||
-                question.trim().length < 10 ||
-                words < 20
-              }
-              onClick={() => handleMarkClick()}
-              className="h-8 px-3.5 text-xs font-semibold rounded-xl bg-gradient-to-r from-primary via-indigo-600 to-primary text-white shadow-xs hover:opacity-95 cursor-pointer gap-1.5"
-            >
-              {mutation.isPending ? (
-                <>
-                  <Loader2 className="size-3.5 animate-spin" />
-                  <span>Grading...</span>
-                </>
-              ) : result ? (
-                <>
-                  <RotateCcw className="size-3.5" />
-                  <span>Re-Grade</span>
-                </>
-              ) : (
-                <>
-                  <GraduationCap className="size-3.5" />
-                  <span>Grade Essay</span>
-                  <span className="opacity-70 text-[10px] hidden md:inline">(⌘↵)</span>
-                </>
-              )}
-            </Button>
-          </div>
-        </div>
-      </div>
-
-          {/* Main Google Docs Studio Canvas */}
-          <div className="w-full max-w-7xl 2xl:max-w-[1600px] mx-auto px-3.5 sm:px-6 md:px-8 py-5 min-w-0">
-            {mutation.isPending ? (
-              <div className="max-w-3xl mx-auto py-12">
-                <GradingProgress
-                  active
-                  stages={hasProEngine ? V10_FRONTIER_GRADING_STAGES : V10_LITE_GRADING_STAGES}
-                  totalMs={hasProEngine ? 26_000 : 20_000}
-                  estimatedTimeLabel={hasProEngine ? "Est: ~22–32s" : "Est: ~18–22s"}
-                  engineBadgeLabel={hasProEngine ? "V10-Frontier 9-Channel Active" : "V10-Lite Panel Active"}
-                />
-              </div>
-            ) : (
-              <div
-                className={cn(
-                  "mx-auto w-full min-w-0",
-                  result && !isEditingAfterGrade
-                    ? "max-w-6xl xl:max-w-[1280px] space-y-5"
-                    : "max-w-5xl 2xl:max-w-6xl space-y-8",
-                )}
-              >
-                {/* Compact Score Banner ONLY while editing a previously graded script */}
-                {result && isEditingAfterGrade && (
-                  <div className="rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/10 via-primary/5 to-background p-4 shadow-sm animate-in fade-in duration-200">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="flex items-center gap-3">
-                        <div className="size-10 rounded-xl bg-primary/15 border border-primary/30 flex items-center justify-center text-primary shrink-0">
-                          <Award className="size-5 text-primary" />
-                        </div>
-                        <div>
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-bold text-sm text-foreground">
-                              Editing Graded Script
-                            </span>
-                            <Badge className="bg-primary text-primary-foreground font-black text-xs px-2 py-0.5">
-                              {result.grading.total_mark} / {result.grading.max_mark} Marks
-                            </Badge>
-                            <Badge variant="outline" className="border-border/80 text-foreground/90 text-xs font-semibold">
-                              {result.grading.band}
-                            </Badge>
-                          </div>
-                          <p className="text-xs text-muted-foreground mt-0.5">
-                            Edit your script below, then hit Re-Grade or return to your Examiner Report.
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setIsEditingAfterGrade(false)}
-                          className="text-xs font-semibold rounded-xl gap-1.5 cursor-pointer"
-                        >
-                          <FileText className="size-3.5 text-primary" />
-                          <span>Back to Report</span>
-                        </Button>
-                        <Button
-                          size="sm"
-                          disabled={
-                            mutation.isPending ||
-                            checkMutation.isPending ||
-                            question.trim().length < 10 ||
-                            words < 20
-                          }
-                          onClick={() => handleMarkClick()}
-                          className="text-xs font-semibold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 cursor-pointer"
-                        >
-                          {mutation.isPending ? (
-                            <>
-                              <Loader2 className="size-3.5 animate-spin" /> Grading...
-                            </>
-                          ) : (
-                            <>
-                              <RotateCcw className="size-3.5" /> Re-Grade
-                            </>
-                          )}
-                        </Button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Candidate Script Document Sheet */}
-                <div
-                  ref={resultRef}
-                  className={cn(
-                    "relative rounded-3xl border border-border/80 bg-card text-card-foreground shadow-md transition-all w-full min-w-0 max-w-full",
-                    result && !isEditingAfterGrade
-                      ? "p-4 sm:p-6 space-y-4 overflow-visible"
-                      : "p-5 sm:p-8 lg:p-10 space-y-6 min-h-[850px] overflow-hidden",
-                    isDocDragging && "ring-2 ring-primary border-primary shadow-xl shadow-primary/20",
-                  )}
-                >
-                  {/* Drafting-only Letterhead, Quick-Start, Question Editor & Diagram Studio (hidden during graded review to keep page concise) */}
-                  {(!result || isEditingAfterGrade) && (
-                    <>
-                  {/* Cambridge International Examination Letterhead */}
-                  <div className="border-b border-border/60 pb-5 space-y-2 w-full min-w-0">
-                    <div className="flex items-center justify-between text-[11px] font-mono uppercase tracking-widest text-muted-foreground">
-                      <span>Cambridge Assessment International Education</span>
-                      <span>Syllabus 9708</span>
-                    </div>
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <h2 className="text-sm sm:text-base font-bold tracking-tight text-foreground">
-                        Economics Examination · Candidate Response Script
-                      </h2>
-                      <Badge variant="outline" className="border-primary/40 bg-primary/5 text-primary text-[10px] font-mono">
-                        {(TARIFF_OPTIONS.find((t) => t.value === essayCategory) || TARIFF_OPTIONS[2]).fullTitle}
-                      </Badge>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground leading-relaxed">
-                      {(TARIFF_OPTIONS.find((t) => t.value === essayCategory) || TARIFF_OPTIONS[2]).guidance} · <strong className="text-foreground">{(TARIFF_OPTIONS.find((t) => t.value === essayCategory) || TARIFF_OPTIONS[2]).aoFull}</strong>
-                    </p>
-                  </div>
-
-                  {/* Interactive Quick-Test Banner for Guests & New Students */}
-                  <div
-                    id="tour-sample-banner"
-                    className="rounded-2xl border border-primary/30 bg-gradient-to-r from-primary/[0.08] via-indigo-500/[0.05] to-transparent p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <Sparkles className="size-4 text-primary" />
-                        <span className="text-xs font-bold text-foreground">
-                          New to Marginal? Test Cambridge Examiner in 1 Click
-                        </span>
-                        <Badge className="bg-primary/15 text-primary border-primary/30 text-[9.5px] font-bold">
-                          Quick Start
-                        </Badge>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        Load our verified 12-mark past paper exemplar (Exchange Rates &amp; Current Account) to test OCR, diagrams, and Cambridge marks right now.
-                      </p>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => handleSelectSample(SAMPLE_ESSAYS[0])}
-                        className="h-8 px-3.5 text-xs font-bold bg-primary hover:bg-primary/90 text-primary-foreground shadow-xs gap-1.5 cursor-pointer"
-                      >
-                        <Sparkles className="size-3.5" />
-                        <span>Load 12M Sample</span>
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setIsTourOpen(true)}
-                        className="h-8 px-2.5 text-xs text-muted-foreground hover:text-foreground border-border/80 gap-1 cursor-pointer"
-                      >
-                        <Lightbulb className="size-3 text-amber-500" />
-                        <span>How To Use</span>
-                      </Button>
-                    </div>
-                  </div>
-
-                  {/* Question Section */}
-                  <div
-                    id="tour-question"
-                    onClick={(e) => {
-                      if (e.target === e.currentTarget && questionInputRef.current) {
-                        questionInputRef.current.focus();
-                      }
-                    }}
-                    className="rounded-2xl border border-border/60 bg-muted/20 p-4 space-y-3 w-full min-w-0 cursor-text focus-within:border-primary/50 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/10 transition-all"
-                  >
-                    <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground gap-2 flex-wrap">
-                      <span className="flex items-center gap-1.5 text-foreground shrink-0">
-                        <PenLine className="size-3.5 text-primary" /> Question Prompt
-                      </span>
-                      <span className="text-[11px] font-mono text-muted-foreground shrink-0">
-                        Cambridge 9708 Standard
-                      </span>
-                    </div>
-                    <textarea
-                      ref={questionInputRef}
-                      rows={2}
-                      spellCheck={true}
-                      className="block w-full resize-none border-0 bg-transparent p-0 text-base sm:text-lg font-semibold leading-relaxed focus:outline-none focus:ring-0 placeholder:text-muted-foreground/40 text-foreground shadow-none"
-                      style={{
-                        fontFamily: '"Inter Tight", "Outfit", system-ui, -apple-system, sans-serif',
-                        fontOpticalSizing: "none",
-                        letterSpacing: "0px",
-                        wordSpacing: "0px",
-                        lineHeight: "1.6",
-                      }}
-                      placeholder="Enter or paste the exam question (e.g. Discuss whether a rise in the minimum wage will always reduce employment)..."
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                    />
-
-                    {/* Prominent Cambridge Knowledge Base Calibration Banner */}
-                    {question.trim().length >= 8 && (
-                      <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/[0.06] p-3 text-xs text-emerald-400 animate-in fade-in duration-200 w-full min-w-0">
-                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                          <CheckCircle2 className="size-4 text-emerald-400 shrink-0" />
-                          <div className="min-w-0 flex-1">
-                            <div className="font-semibold text-emerald-300 flex items-center gap-2 flex-wrap">
-                              <span>Calibrated with Cambridge 9708 Knowledge Base</span>
-                              {groundingQuery.isLoading && (
-                                <span className="size-1.5 rounded-full bg-emerald-400 animate-ping" />
-                              )}
-                            </div>
-                            <div className="text-[11px] text-emerald-400/80 leading-relaxed">
-                              {groundingQuery.data?.grounded && groundingQuery.data.topMatchTitle
-                                ? `Grounded in: ${groundingQuery.data.topMatchTitle} · Cambridge syllabus & mark scheme criteria verified`
-                                : "Question actively grounded against official Cambridge syllabus topics, coursebook anchors, and examiner mark schemes."}
-                            </div>
-                          </div>
-                        </div>
-                        <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px] font-mono shrink-0 uppercase tracking-wider">
-                          Calibrated
-                        </Badge>
-                      </div>
-                    )}
-
-                    {/* Auto-Detected Cambridge Question Tariff & Mismatch Guard */}
-                    {detectedTariff && (
-                      activeTariffMismatch?.hasMismatch ? (
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-300 animate-in fade-in duration-200 w-full min-w-0">
-                          <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                            <AlertTriangle className="size-4 text-amber-400 shrink-0 mt-0.5" />
-                            <div className="min-w-0 flex-1 space-y-0.5">
-                              <div className="font-bold text-amber-200">
-                                Tariff Mismatch Detected
-                              </div>
-                              <div className="text-[11px] text-amber-300/90 leading-relaxed">
-                                {activeTariffMismatch.message}
-                              </div>
-                            </div>
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            onClick={() => {
-                              manualTariffQuestionRef.current = null;
-                              setEssayCategory(activeTariffMismatch.suggestedCategory);
-                              setWritingCheck(null);
-                              toast.success(`Switched to ${activeTariffMismatch.suggestedLabel}`);
-                            }}
-                            className="h-7 px-3 text-xs font-bold rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 shrink-0 cursor-pointer"
-                          >
-                            Switch to {detectedTariff.maxMark}M
-                          </Button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between gap-2 rounded-xl border border-primary/25 bg-primary/[0.05] px-3 py-2 text-[11px] text-foreground/90 w-full min-w-0">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <Scale className="size-3.5 text-primary shrink-0" />
-                            <span className="truncate">
-                              <strong className="text-foreground">Auto-detected tariff:</strong>{" "}
-                              {detectedTariff.label}
-                            </span>
-                          </div>
-                          <Badge variant="outline" className="border-primary/35 bg-primary/10 text-primary text-[10px] font-mono shrink-0">
-                            {detectedTariff.source === "past_paper_db"
-                              ? "Past Paper Match"
-                              : detectedTariff.source === "explicit_tag"
-                                ? "Explicit Tag"
-                                : "Command Grammar"}
-                          </Badge>
-                        </div>
-                      )
-                    )}
-                  </div>
-
-                  {/* Collapsible Diagram Studio (Clean, Prominent & Expandable On-Demand) */}
-                  <div
-                    id="tour-diagrams"
-                    className="rounded-2xl border border-primary/25 bg-primary/[0.03] overflow-hidden transition-all duration-200 w-full min-w-0"
-                  >
-                    <div className="flex items-center justify-between p-2.5 sm:px-3.5 flex-wrap gap-2 w-full min-w-0">
-                      {/* Left: Prominent Clickable Trigger to toggle draggable tray */}
-                      <button
-                        type="button"
-                        onClick={() => setDiagramTrayExpanded((prev) => !prev)}
-                        className="flex items-center gap-2.5 text-xs font-semibold text-foreground hover:text-primary transition-colors cursor-pointer group select-none text-left"
-                        title={diagramTrayExpanded ? "Click to collapse diagram tray" : "Click to expand draggable diagrams"}
-                      >
-                        <div className="flex size-7 items-center justify-center rounded-lg bg-primary/10 text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-all shrink-0">
-                          <Images className="size-4" />
-                        </div>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-foreground group-hover:text-primary">
-                            Drag or Insert Diagram
-                          </span>
-                          <Badge variant="outline" className="border-primary/40 bg-primary/10 text-primary text-[10px] font-mono">
-                            30+ Cambridge &amp; Custom
-                          </Badge>
-                          {inTextDiagrams.matches.length > 0 && (
-                            <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-400 text-[10px] font-mono">
-                              {inTextDiagrams.matches.length} in essay
-                            </Badge>
-                          )}
-                        </div>
-                        <ChevronDown
-                          className={cn(
-                            "size-4 text-muted-foreground group-hover:text-primary transition-transform duration-200 shrink-0",
-                            diagramTrayExpanded && "rotate-180",
-                          )}
-                        />
-                      </button>
-
-                      {/* Right: Quick actions that work instantly whether tray is expanded or not */}
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setDiagramFilterSection("custom");
-                            setDiagramDrawerOpen(true);
-                          }}
-                          className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground rounded-lg gap-1.5 cursor-pointer"
-                          title="Paste or upload diagram image"
-                        >
-                          <Upload className="size-3 text-primary" />
-                          <span className="hidden sm:inline">Upload Image</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => diagramCameraInputRef.current?.click()}
-                          className="h-7 px-2.5 text-xs text-muted-foreground hover:text-foreground rounded-lg gap-1.5 cursor-pointer"
-                          title="Take photo of handwritten notebook diagram"
-                        >
-                          <Camera className="size-3 text-primary" />
-                          <span className="hidden sm:inline">Photo</span>
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() => {
-                            setDiagramFilterSection("all");
-                            setDiagramDrawerOpen(true);
-                          }}
-                          className="h-7 px-2.5 text-xs border-primary/30 text-primary hover:bg-primary/10 rounded-lg gap-1 font-semibold cursor-pointer"
-                        >
-                          <span>Browse All ↗</span>
-                        </Button>
-                      </div>
-                    </div>
-
-                    {/* Draggable Diagram Tray (Visible on click with smooth animation) */}
-                    {diagramTrayExpanded && (
-                      <div className="border-t border-primary/15 bg-background/60 p-3.5 space-y-2.5 animate-in fade-in slide-in-from-top-1 duration-200 w-full min-w-0">
-                        <div className="flex items-center justify-between text-[11px] text-muted-foreground gap-2 flex-wrap">
-                          <span className="flex items-center gap-1.5 font-medium">
-                            <GripVertical className="size-3 text-primary" />
-                            Drag any diagram directly into your text below, or click to insert at cursor:
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDiagramFilterSection("all");
-                              setDiagramDrawerOpen(true);
-                            }}
-                            className="text-primary hover:underline font-medium text-[11px] cursor-pointer shrink-0"
-                          >
-                            Browse 30+ Library &amp; Draw Custom →
-                          </button>
-                        </div>
-
-                        {/* Popular Draggable Diagram Chips - Wrapped so they fit any screen without blowout */}
-                        <div className="flex flex-wrap items-center gap-2 pt-1 w-full min-w-0">
-                          {POPULAR_DRAGGABLE_DIAGRAMS.map((diag) => {
-                            const isAlreadyAdded = inTextDiagrams.matches.some((m) => m.entry.id === diag.id);
-                            return (
-                              <div
-                                key={diag.id}
-                                draggable={true}
-                                onDragStart={(e) => {
-                                  e.dataTransfer.setData("application/marginal-diagram", diag.id);
-                                  e.dataTransfer.setData("application/marginal-diagram-title", diag.title);
-                                  e.dataTransfer.setData("text/plain", `\n\n(Diagram: ${diag.title})\n\n`);
-                                  e.dataTransfer.effectAllowed = "copy";
-                                  setDraggingDiagram({ id: diag.id, title: diag.title });
-                                }}
-                                onDragEnd={() => {
-                                  setDraggingDiagram(null);
-                                  setHoveredDropSlot(null);
-                                }}
-                                onClick={() => {
-                                  if (textParagraphs.length >= 2) {
-                                    setPlacementPickerDiagram(diag);
-                                  } else {
-                                    insertDiagramAtCursor(diag);
-                                  }
-                                }}
-                                className={cn(
-                                  "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold whitespace-nowrap cursor-grab active:cursor-grabbing transition-all select-none group shadow-2xs shrink-0",
-                                  isAlreadyAdded
-                                    ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-300"
-                                    : "border-border/80 bg-card hover:bg-primary/10 hover:border-primary/50 text-foreground",
-                                )}
-                                title="Drag to place in any paragraph, or click to choose paragraph position"
-                              >
-                                <GripVertical className="size-3 text-muted-foreground group-hover:text-primary shrink-0" />
-                                <span>{diag.title}</span>
-                                {isAlreadyAdded ? (
-                                  <Check className="size-3 text-emerald-400 shrink-0" />
-                                ) : (
-                                  <Plus className="size-3 text-muted-foreground group-hover:text-primary shrink-0" />
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Interactive Paragraph Drop Target Slots when Dragging a Diagram */}
-                  {draggingDiagram && (
-                    <div className="rounded-2xl border-2 border-dashed border-emerald-500/60 bg-emerald-500/[0.04] p-4 space-y-3 animate-in fade-in zoom-in-95 duration-150">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
-                          <GripVertical className="size-4 animate-bounce text-emerald-400" />
-                          <span>Drag &amp; drop "{draggingDiagram.title}" into your desired paragraph position:</span>
-                        </div>
-                        <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-300 text-[10px] font-mono">
-                          Active Drop Targets
-                        </Badge>
-                      </div>
-
-                      <div className="space-y-2 pt-1">
-                        <div
-                          onDragOver={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setHoveredDropSlot(0);
-                          }}
-                          onDragLeave={() => setHoveredDropSlot(null)}
-                          onDrop={(e) => {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            handleDropAtSlot(0, draggingDiagram.title, draggingDiagram.id);
-                          }}
-                          className={cn(
-                            "p-2.5 rounded-xl border border-dashed text-xs text-center font-medium transition-all cursor-pointer select-none",
-                            hoveredDropSlot === 0
-                              ? "border-emerald-500 bg-emerald-500/25 text-emerald-300 font-bold scale-[1.01] shadow-md ring-2 ring-emerald-500/50"
-                              : "border-border/70 bg-card hover:border-emerald-500/50 text-muted-foreground",
-                          )}
-                        >
-                          {hoveredDropSlot === 0
-                            ? `📍 Release to place (Diagram: ${draggingDiagram.title}) at the very beginning`
-                            : `＋ Drop at beginning (Before Paragraph 1)`}
-                        </div>
-
-                        {textParagraphs.map((para, pIdx) => (
-                          <div key={pIdx} className="space-y-2">
-                            <div className="p-3 rounded-xl bg-card border border-border/60 text-xs text-foreground/80 leading-relaxed shadow-2xs">
-                              <span className="font-bold text-primary mr-1.5">Paragraph {pIdx + 1}:</span>
-                              <span className="line-clamp-2 text-muted-foreground">{para.raw}</span>
-                            </div>
-
-                            <div
-                              onDragOver={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                setHoveredDropSlot(pIdx + 1);
-                              }}
-                              onDragLeave={() => setHoveredDropSlot(null)}
-                              onDrop={(e) => {
-                                e.preventDefault();
-                                e.stopPropagation();
-                                handleDropAtSlot(pIdx + 1, draggingDiagram.title, draggingDiagram.id);
-                              }}
-                              className={cn(
-                                "p-2.5 rounded-xl border border-dashed text-xs text-center font-medium transition-all cursor-pointer select-none",
-                                hoveredDropSlot === pIdx + 1
-                                  ? "border-emerald-500 bg-emerald-500/25 text-emerald-300 font-bold scale-[1.01] shadow-md ring-2 ring-emerald-500/50"
-                                  : "border-border/70 bg-card hover:border-emerald-500/50 text-muted-foreground",
-                              )}
-                            >
-                              {hoveredDropSlot === pIdx + 1
-                                ? `📍 Release to place (Diagram: ${draggingDiagram.title}) after Paragraph ${pIdx + 1}`
-                                : `＋ Drop after Paragraph ${pIdx + 1} ${pIdx + 1 < textParagraphs.length ? `(Before Paragraph ${pIdx + 2})` : "(At end of essay)"}`}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                    </>
-                  )}
-
-                  {/* Candidate Essay Response Area */}
-                  <div className="space-y-4 w-full min-w-0">
-                    {/* Drafting/Editing Header Row (shown only when drafting or editing) */}
-                    {(!result || isEditingAfterGrade) && (
-                      <div className="flex items-center justify-between text-xs font-semibold text-muted-foreground px-1 gap-2 flex-wrap">
-                        <span className="flex items-center gap-1.5 text-foreground shrink-0">
-                          <FileText className="size-3.5 text-primary" /> Candidate Essay Response
-                        </span>
-                        <div className="flex items-center gap-2 flex-wrap">
-                          {result && (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => setIsEditingAfterGrade(false)}
-                              className="h-7 px-2.5 rounded-lg text-xs font-medium gap-1.5 cursor-pointer hover:bg-muted"
-                            >
-                              <FileText className="size-3 text-primary" />
-                              <span>View Examiner Report</span>
-                            </Button>
-                          )}
-
-                          {/* Writing Font Selector */}
-                          <div className="flex items-center gap-0.5 rounded-lg border border-border/60 bg-muted/30 p-0.5 text-[10.5px]">
-                            <button
-                              type="button"
-                              onClick={() => setEssayFont("serif")}
-                              className={cn(
-                                "px-2 py-0.5 rounded-md transition-all cursor-pointer",
-                                essayFont === "serif"
-                                  ? "bg-background text-foreground shadow-xs font-serif font-bold"
-                                  : "text-muted-foreground hover:text-foreground font-serif"
-                              )}
-                              title="Authentic Cambridge Examination Serif"
-                            >
-                              Serif
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setEssayFont("sans")}
-                              className={cn(
-                                "px-2 py-0.5 rounded-md transition-all cursor-pointer",
-                                essayFont === "sans"
-                                  ? "bg-background text-foreground shadow-xs font-sans font-bold"
-                                  : "text-muted-foreground hover:text-foreground font-sans"
-                              )}
-                              title="Clean Modern Sans font"
-                            >
-                              Sans
-                            </button>
-                          </div>
-
-                          {words >= 60 && textParagraphs.length <= 1 && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const formatted = autoParagraphText(essayText);
-                                if (formatted !== essayText) {
-                                  setEssayText(formatted);
-                                  toast.success("Structured candidate script into distinct paragraphs!");
-                                } else {
-                                  toast.info("No natural paragraph splits found.");
-                                }
-                              }}
-                              className="text-[11px] font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer"
-                              title="Format monolithic text into Cambridge paragraphs"
-                            >
-                              <Sparkles className="size-3 text-primary" /> Format Paragraphs
-                            </button>
-                          )}
-                          <span className="text-[11px] font-mono text-muted-foreground shrink-0">
-                            {words} words · {result ? "Editing" : "Ctrl+Enter to grade"}
-                          </span>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Side-by-Side Examiner Report & Clean Candidate Script when graded, Pure Writing Surface when drafting */}
-                    {result && !isEditingAfterGrade ? (
-                      <GradedReviewWorkspace
-                        grading={result.grading}
-                        question={question}
-                        essayText={essayText}
-                        essayId={result.essayId}
-                        paragraphBlocks={paragraphBlocks}
-                        essayFont={essayFont}
-                        onChangeEssayFont={setEssayFont}
-                        onEditScript={() => {
-                          setIsEditingAfterGrade(true);
-                          window.requestAnimationFrame(() => {
-                            adjustQuestionHeight();
-                            adjustTextareaHeight();
-                            document.getElementById("tour-essay")?.scrollIntoView({ behavior: "smooth", block: "start" });
-                          });
-                        }}
-                        onOpenSavedThread={(id) => navigate({ to: "/essay/$essayId", params: { essayId: id } })}
-                        diagramMatches={inTextDiagrams.matches}
-                        attachedDiagrams={diagrams}
-                        onInspectDiagram={(entry) => setPreviewDiagram(entry)}
-                      />
-                    ) : (
-                      <div
-                        id="tour-essay"
-                        onClick={(e) => {
-                          if (e.target === e.currentTarget && essayInputRef.current) {
-                            essayInputRef.current.focus();
-                          }
-                        }}
-                        className={cn(
-                          "relative rounded-2xl border border-border/70 bg-card/40 dark:bg-card/20 p-5 sm:p-7 transition-all w-full min-w-0 shadow-xs focus-within:border-primary/50 focus-within:bg-card focus-within:ring-2 focus-within:ring-primary/10 cursor-text",
-                          isDraggingOverTextarea && "ring-2 ring-emerald-500 bg-emerald-500/[0.03]",
-                        )}
-                      >
-                        {isDraggingOverTextarea && (
-                          <div className="absolute inset-0 z-20 flex items-center justify-center bg-background/85 backdrop-blur-xs rounded-2xl border-2 border-dashed border-emerald-500 pointer-events-none animate-in fade-in">
-                            <div className="flex items-center gap-2 text-emerald-400 font-bold text-sm bg-card border border-emerald-500/40 px-4 py-2.5 rounded-xl shadow-lg">
-                              <GripVertical className="size-4 animate-bounce" />
-                              <span>Drop diagram anywhere here to position in candidate script</span>
-                            </div>
-                          </div>
-                        )}
-                        <textarea
-                          ref={essayInputRef}
-                          id="essay"
-                          spellCheck={true}
-                          rows={18}
-                          className={cn(
-                            "block w-full resize-none border-0 bg-transparent p-0 focus:outline-none focus:ring-0 shadow-none text-foreground selection:bg-primary/25 overflow-y-auto min-h-[520px] placeholder:text-muted-foreground/35 leading-[1.9]",
-                            essayFont === "serif" ? "font-serif text-[18px] sm:text-[19px]" : "font-sans text-[17px] sm:text-[18px]",
-                          )}
-                          style={{
-                            fontFamily:
-                              essayFont === "serif"
-                                ? '"Newsreader", Georgia, Cambria, "Times New Roman", serif'
-                                : '"Outfit", "Inter Tight", system-ui, -apple-system, sans-serif',
-                            fontOpticalSizing: "none",
-                            letterSpacing: "0px",
-                            wordSpacing: "0px",
-                            lineHeight: essayFont === "serif" ? "1.9" : "1.75",
-                          }}
-                          placeholder="Type or paste your candidate essay here... (Drag diagrams anywhere, paste images with Ctrl+V, or press Ctrl+Enter to grade)"
-                          value={essayText}
-                          onChange={(event) => {
-                            setEssayText(event.target.value);
-                            setWritingCheck(null);
-                          }}
-                        onPaste={(e) => {
-                          const items = e.clipboardData?.items;
-                          if (items) {
-                            for (const item of items) {
-                              if (item.type.startsWith("image/")) {
-                                const file = item.getAsFile();
-                                if (file) {
-                                  e.preventDefault();
-                                  handleDiagramFiles([file]);
-                                  toast.success("Pasting diagram image from clipboard into essay...");
-                                  return;
-                                }
-                              }
-                            }
-                          }
-                        }}
-                        onDragOver={(e) => {
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = "copy";
-                          if (!isDraggingOverTextarea) setIsDraggingOverTextarea(true);
-                        }}
-                        onDragLeave={(e) => {
-                          e.preventDefault();
-                          setIsDraggingOverTextarea(false);
-                        }}
-                        onDrop={(e) => {
-                          setIsDraggingOverTextarea(false);
-                          const diagramId = e.dataTransfer.getData("application/marginal-diagram");
-                          const diagramTitle = e.dataTransfer.getData("application/marginal-diagram-title");
-                          const entry = diagramId ? (DIAGRAM_BY_ID[diagramId] ?? DIAGRAMS.find((d) => d.id === diagramId)) : null;
-                          const titleToInsert = entry?.title ?? diagramTitle ?? (diagramId || null);
-                          if (titleToInsert) {
-                            e.preventDefault();
-                            const textarea = essayInputRef.current;
-                            const tagToInsert = `\n\n(Diagram: ${titleToInsert})\n\n`;
-                            if (textarea) {
-                              let caretPos = textarea.selectionStart ?? essayText.length;
-                              if ((document as any).caretRangeFromPoint) {
-                                const range = (document as any).caretRangeFromPoint(e.clientX, e.clientY);
-                                if (range && range.startOffset !== undefined) {
-                                  caretPos = range.startOffset;
-                                }
-                              } else if ((document as any).caretPositionFromPoint) {
-                                const pos = (document as any).caretPositionFromPoint(e.clientX, e.clientY);
-                                if (pos && pos.offset !== undefined) {
-                                  caretPos = pos.offset;
-                                }
-                              }
-                              const newText = essayText.slice(0, caretPos) + tagToInsert + essayText.slice(caretPos);
-                              setEssayText(cleanMathDollarSigns(newText));
-                              setTimeout(() => {
-                                textarea.focus();
-                                textarea.setSelectionRange(caretPos + tagToInsert.length, caretPos + tagToInsert.length);
-                              }, 50);
-                            } else {
-                              setEssayText((prev: string) => `${cleanMathDollarSigns(prev)}\n\n(Diagram: ${titleToInsert})\n\n`);
-                            }
-                            toast.success(`Positioned (Diagram: ${titleToInsert}) in candidate script.`);
-                            setDiagramDrawerOpen(false);
-                            return;
-                          }
-                          const files = e.dataTransfer.files;
-                          if (files && files.length > 0) {
-                            e.preventDefault();
-                            handleDiagramFiles(files);
-                          }
-                        }}
-                        onKeyDown={(event) => {
-                          if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
-                            event.preventDefault();
-                            handleMarkClick();
-                          }
-                        }}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Visual Embedded Diagram Figure Cards in Candidate Script (shown while drafting/editing; in graded review diagrams appear in the script pane with 1-click Inspect) */}
-                  {inTextDiagrams.matches.length > 0 && (!result || isEditingAfterGrade) && (
-                    <div className="space-y-4 pt-4 border-t border-border/60">
-                      <div className="flex items-center justify-between">
-                        <span className="font-semibold text-xs text-foreground flex items-center gap-1.5 uppercase tracking-wider">
-                          <Images className="size-4 text-primary" />
-                          Embedded Diagram Figures ({inTextDiagrams.matches.length})
-                        </span>
-                        <span className="text-[11px] text-muted-foreground font-mono">
-                          Positioned in analytical flow · Cambridge 9708 Standard
-                        </span>
-                      </div>
-
-                      <div className="space-y-4">
-                        {inTextDiagrams.matches.map((m, idx) => {
-                          const attachedImg = diagrams.find((d) => d.label.toLowerCase() === m.title.toLowerCase())?.imageUrl;
-                          const posInfo = getDiagramPlacementDescription(m.matchText);
-                          return (
-                            <div
-                              key={`${m.entry.id}-${idx}`}
-                              draggable={true}
-                              onDragStart={(e) => {
-                                e.dataTransfer.setData("application/marginal-diagram", m.entry.id);
-                                e.dataTransfer.setData("application/marginal-diagram-title", m.title);
-                                e.dataTransfer.setData("text/plain", `\n\n${m.matchText}\n\n`);
-                                setDraggingDiagram({ id: m.entry.id, title: m.title });
-                              }}
-                              onDragEnd={() => {
-                                setDraggingDiagram(null);
-                                setHoveredDropSlot(null);
-                              }}
-                              className="rounded-2xl border border-primary/30 bg-primary/[0.03] p-4 space-y-3 animate-in fade-in transition-all hover:border-primary/50 shadow-sm"
-                            >
-                              <div className="flex items-center justify-between flex-wrap gap-2">
-                                <div className="flex items-center gap-2">
-                                  <GripVertical className="size-4 text-muted-foreground hover:text-primary cursor-grab shrink-0" />
-                                  <div className="size-6 rounded-lg bg-primary/10 flex items-center justify-center text-primary font-bold text-xs">
-                                    {idx + 1}
-                                  </div>
-                                  <div>
-                                    <h4 className="font-bold text-sm text-foreground flex items-center gap-2">
-                                      <span>Figure {idx + 1}: {m.isCustom ? `Custom Diagram (${m.title})` : m.title}</span>
-                                      <Badge variant="outline" className="text-[10px] border-primary/40 bg-primary/10 text-primary font-mono">
-                                        {m.isCustom ? "Candidate Drawn" : "Cambridge 9708"}
-                                      </Badge>
-                                    </h4>
-                                    <p className="text-xs text-emerald-400 font-medium flex items-center gap-1.5 mt-0.5">
-                                      <CheckCircle2 className="size-3.5 text-emerald-400 shrink-0" />
-                                      <span>{posInfo.description}</span>
-                                    </p>
-                                  </div>
-                                </div>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => moveDiagramEarlier(m.matchText)}
-                                    disabled={!posInfo.canMoveEarlier}
-                                    className="h-7 px-2 text-xs rounded-lg gap-1 cursor-pointer hover:bg-primary/10 disabled:opacity-40"
-                                    title="Move diagram earlier in essay (before previous paragraph)"
-                                  >
-                                    <ArrowUp className="size-3" />
-                                    <span className="hidden sm:inline">Move Earlier</span>
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => moveDiagramLater(m.matchText)}
-                                    disabled={!posInfo.canMoveLater}
-                                    className="h-7 px-2 text-xs rounded-lg gap-1 cursor-pointer hover:bg-primary/10 disabled:opacity-40"
-                                    title="Move diagram later in essay (after next paragraph)"
-                                  >
-                                    <ArrowDown className="size-3" />
-                                    <span className="hidden sm:inline">Move Later</span>
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setPreviewDiagram(m.entry)}
-                                    className="h-7 px-2 text-xs text-primary hover:text-primary hover:bg-primary/10 rounded-lg gap-1 cursor-pointer"
-                                    title="View graph specifications and examiner criteria"
-                                  >
-                                    <Eye className="size-3" />
-                                    <span className="hidden sm:inline">Inspect</span>
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => removeDiagramFromEssay(m.matchText)}
-                                    className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg gap-1 cursor-pointer"
-                                    title="Remove diagram from script"
-                                  >
-                                    <X className="size-3" />
-                                  </Button>
-                                </div>
-                              </div>
-
-                              {/* Visual Graph Preview inside the Figure Card */}
-                              {attachedImg ? (
-                                <div className="rounded-xl border border-border/70 bg-card p-3 max-w-xl mx-auto flex flex-col items-center gap-2">
-                                  <img
-                                    src={attachedImg}
-                                    alt={m.title}
-                                    className="max-h-56 rounded-lg object-contain border border-border/60"
-                                  />
-                                  <span className="text-[11px] text-muted-foreground font-mono">Candidate Uploaded Diagram Image</span>
-                                </div>
-                              ) : !m.isCustom && m.entry.spec ? (
-                                <div className="rounded-xl border border-border/70 bg-card p-3 shadow-inner max-w-xl mx-auto">
-                                  <EconomicsDiagram spec={m.entry.spec} title={m.title} className="w-full max-h-48" />
-                                </div>
-                              ) : null}
-
-                              <div className="flex items-center justify-between text-[11px] text-muted-foreground pt-1 border-t border-border/40">
-                                <span className="italic">{m.entry.represents || "Candidate referenced economics diagram"}</span>
-                                <span className="text-primary font-medium text-[10px] uppercase tracking-wider">
-                                  Examiner evaluates diagram integration at this position
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Proofreading Suggestions (when available) */}
-                  {spellCheckEnabled && writingCheck && !checkIsStale && (
-                    <WritingCheckPanel
-                      check={writingCheck}
-                      onAccept={() => {
-                        const corrected = writingCheck.correctedText;
-                        setEssayText(corrected);
-                        setCheckedTextSnapshot(corrected);
-                        setWritingCheck({ issues: [], correctedText: corrected, clean: true });
-                        toast.success("Corrections applied to candidate script.");
-                      }}
-                    />
-                  )}
-
-                  {/* Document Footer */}
-                  <div className="pt-6 border-t border-border/60 flex items-center justify-between text-xs text-muted-foreground flex-wrap gap-2">
-                    <span className="font-mono text-[11px]">
-                      End of Candidate Script · Cambridge 9708 Standard
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={handlePasteEssay}
-                        className="text-xs hover:text-foreground flex items-center gap-1 font-medium cursor-pointer"
-                      >
-                        <ClipboardPaste className="size-3.5" /> Paste
-                      </button>
-                      {(question.trim() || essayText.trim()) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setQuestion("");
-                            setEssayText("");
-                            setDiagrams([]);
-                            setResult(null);
-                            try {
-                              localStorage.removeItem(DRAFT_STORAGE_KEY);
-                            } catch {}
-                            toast.info("Document cleared.");
-                          }}
-                          className="text-xs text-muted-foreground/60 hover:text-destructive cursor-pointer"
-                        >
-                          Clear All
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Teacher Direct Grading Action (always accessible when graded in classroom mode) */}
-                {result && isDirectGradingMode && (
-                  <div className="rounded-2xl border border-purple-500/40 bg-purple-950/40 p-4 sm:p-5 space-y-3 shadow-lg">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-purple-300 text-sm">Teacher Classroom Sync</span>
-                      <Badge className="bg-purple-600 text-white text-[10px]">Ready to Submit</Badge>
-                    </div>
-                    <p className="text-xs text-purple-200">
-                      Sync this official examiner grade ({result.grading.total_mark}/{maxMark}) and diagnostic report directly back to the student.
-                    </p>
-                    <Button
-                      size="sm"
-                      disabled={isReturningGrade}
-                      onClick={handleReturnToClassroom}
-                      className="w-full bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs py-2.5 shadow-md cursor-pointer"
-                    >
-                      {isReturningGrade ? "Returning Grade..." : "Save & Return to Student"}
-                    </Button>
-                  </div>
-                )}
-
-              </div>
-            )}
-          </div>
-
-          {/* Slide-out Curate Diagram Drawer */}
-          {diagramDrawerOpen && (
-            <div className="fixed inset-0 z-50 flex justify-end bg-background/70 backdrop-blur-xs animate-in fade-in duration-200">
-              <div className="w-full max-w-lg bg-card border-l border-border h-full flex flex-col shadow-2xl p-6 space-y-4 animate-in slide-in-from-right duration-300">
-                <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2">
-                    <Images className="size-5 text-primary" />
-                    <div>
-                      <h3 className="font-bold text-sm text-foreground">Curate Cambridge 9708 Diagram</h3>
-                      <p className="text-xs text-muted-foreground">Drag into candidate script or click to embed</p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setDiagramDrawerOpen(false)}
-                    className="size-8 rounded-xl"
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-
-                <div className="relative">
-                  <Search className="size-4 absolute left-3 top-2.5 text-muted-foreground" />
-                  <Input
-                    placeholder="Search 30+ Cambridge diagrams (e.g. minimum price, tariff, monopoly, J-curve)..."
-                    value={diagramSearch}
-                    onChange={(e) => setDiagramSearch(e.target.value)}
-                    className="pl-9 rounded-xl text-xs"
-                  />
-                </div>
-
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  {(["all", "Microeconomics", "Macroeconomics", "custom"] as const).map((sec) => (
-                    <button
-                      key={sec}
-                      type="button"
-                      onClick={() => setDiagramFilterSection(sec)}
-                      className={cn(
-                        "rounded-lg px-2.5 py-1 text-xs font-semibold transition-all cursor-pointer border",
-                        diagramFilterSection === sec
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : "border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {sec === "all" ? "All (30+)" : sec === "custom" ? "+ Custom / Upload" : sec}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Drag & Type Instruction Banner */}
-                <div className="rounded-xl border border-primary/20 bg-primary/[0.04] p-3 text-xs text-muted-foreground flex items-start gap-2.5">
-                  <Sparkles className="size-4 text-primary shrink-0 mt-0.5" />
-                  <div className="space-y-0.5">
-                    <p className="font-semibold text-foreground">Position diagrams directly where you want:</p>
-                    <p className="text-[11.5px] leading-relaxed">
-                      Drag any card directly onto your essay, click <strong>+ Insert at Cursor</strong>, or simply type <strong>(Diagram: Name)</strong> e.g. <span className="font-mono text-primary font-medium">(Diagram: Maximum Price)</span> or <span className="font-mono text-primary font-medium">(Diagram: Lorenz Curve)</span> anywhere in your text.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-                  {diagramFilterSection === "custom" ? (
-                    <div className="space-y-4 pt-2">
-                      {/* Insert Non-Catalog Diagram by Name */}
-                      <div className="rounded-2xl border border-primary/30 bg-primary/[0.04] p-4 space-y-3">
-                        <div className="flex items-center gap-2">
-                          <Sparkles className="size-4 text-primary" />
-                          <h4 className="font-bold text-xs text-foreground">Insert Non-Catalog or Custom Diagram</h4>
-                        </div>
-                        <p className="text-[11.5px] text-muted-foreground leading-relaxed">
-                          Referencing a diagram not in the catalog (e.g. Lorenz Curve, Monopsony Labour Market, Circular Flow, Harrod-Domar, or custom graph)? Type its name to position it directly at your cursor.
-                        </p>
-                        <div className="space-y-2">
-                          <Input
-                            placeholder="Diagram Name (e.g. Lorenz Curve, Monopsony Labour Market)..."
-                            value={customDiagramTitle}
-                            onChange={(e) => setCustomDiagramTitle(e.target.value)}
-                            className="text-xs rounded-xl"
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                insertCustomDiagram(customDiagramTitle, customDiagramNotes);
-                              }
-                            }}
-                          />
-                          <Input
-                            placeholder="Optional notes or key curves (e.g. 45° line of equality, Gini area)..."
-                            value={customDiagramNotes}
-                            onChange={(e) => setCustomDiagramNotes(e.target.value)}
-                            className="text-xs rounded-xl"
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.preventDefault();
-                                insertCustomDiagram(customDiagramTitle, customDiagramNotes);
-                              }
-                            }}
-                          />
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={!customDiagramTitle.trim()}
-                            onClick={() => insertCustomDiagram(customDiagramTitle, customDiagramNotes)}
-                            className="w-full text-xs font-semibold rounded-xl bg-primary text-primary-foreground gap-1.5 cursor-pointer"
-                          >
-                            <Plus className="size-3.5" />
-                            Insert (Diagram: {customDiagramTitle.trim() || "Custom"}) at Cursor
-                          </Button>
-                        </div>
-                      </div>
-
-                      <div className="border-t border-border/60 pt-3 space-y-3">
-                        <div className="flex items-center gap-2">
-                          <Camera className="size-4 text-primary" />
-                          <h4 className="font-bold text-xs text-foreground">Or Upload Hand-Drawn Diagram Photo</h4>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          Upload or snap a photo of your hand-drawn economics diagram. Cambridge examiners will mark it as drawn on the candidate script.
-                        </p>
-                        <input
-                          ref={diagramFileInputRef}
-                          type="file"
-                          accept="image/*,.heic,.heif"
-                          multiple
-                          className="hidden"
-                          onChange={(e) => {
-                            handleDiagramFiles(e.target.files);
-                            e.target.value = "";
-                          }}
-                        />
-                        <input
-                          ref={diagramCameraInputRef}
-                          type="file"
-                          accept="image/*"
-                          capture="environment"
-                          multiple
-                          className="hidden"
-                          onChange={(e) => {
-                            handleDiagramFiles(e.target.files);
-                            e.target.value = "";
-                          }}
-                        />
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => diagramFileInputRef.current?.click()}
-                          className="flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-border p-6 text-center hover:bg-muted/30 cursor-pointer"
-                        >
-                          <Upload className="size-6 text-primary" />
-                          <span className="text-xs font-semibold text-foreground">Click to upload diagram photo</span>
-                          <span className="text-[11px] text-muted-foreground">PNG, JPEG, WebP, HEIC</span>
-                        </div>
-                        <div className="flex items-center justify-center gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            onClick={() => diagramCameraInputRef.current?.click()}
-                            className="h-8 gap-1.5 text-xs font-medium rounded-xl"
-                          >
-                            <Camera className="size-3.5 text-primary" /> Take Photo
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  ) : filteredDiagrams.length === 0 ? (
-                    <div className="py-10 text-center space-y-3">
-                      <p className="text-xs text-muted-foreground">
-                        No catalog diagram matching "{diagramSearch}".
-                      </p>
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => insertCustomDiagram(diagramSearch)}
-                        className="text-xs bg-primary text-primary-foreground font-semibold rounded-xl gap-1.5 cursor-pointer"
-                      >
-                        <Plus className="size-3.5" />
-                        Insert (Diagram: {diagramSearch}) as Custom Diagram
-                      </Button>
-                    </div>
-                  ) : (
-                    filteredDiagrams.map((entry) => {
-                      const isAlreadyAdded =
-                        inTextDiagrams.matches.some((m) => m.entry.id === entry.id) ||
-                        diagrams.some((d) => d.catalogId === entry.id);
-                      return (
-                        <div
-                          key={entry.id}
-                          draggable={true}
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData("application/marginal-diagram", entry.id);
-                            e.dataTransfer.setData("application/marginal-diagram-title", entry.title);
-                            e.dataTransfer.setData("text/plain", ` (Diagram: ${entry.title}) `);
-                            e.dataTransfer.effectAllowed = "copy";
-                          }}
-                          className={cn(
-                            "rounded-2xl border p-3.5 space-y-2.5 transition-all bg-muted/10 hover:bg-muted/30 hover:border-primary/50 group cursor-grab active:cursor-grabbing",
-                            isAlreadyAdded ? "border-emerald-500/40 bg-emerald-500/5" : "border-border/70",
-                          )}
-                        >
-                          <div className="flex items-start justify-between gap-2">
-                            <div>
-                              <div className="flex items-center gap-1.5">
-                                <GripVertical className="size-3.5 text-muted-foreground group-hover:text-primary cursor-grab" />
-                                <h4 className="font-bold text-xs text-foreground">{entry.title}</h4>
-                              </div>
-                              <p className="text-[11px] text-muted-foreground pl-5 font-mono">
-                                {entry.section} · {entry.topic}
-                              </p>
-                            </div>
-                            <Button
-                              type="button"
-                              size="sm"
-                              onClick={() => insertDiagramAtCursor(entry)}
-                              className="h-7 px-2.5 text-xs font-semibold rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground gap-1 cursor-pointer"
-                            >
-                              {isAlreadyAdded ? (
-                                <>
-                                  <Check className="size-3 text-emerald-300" /> Inserted
-                                </>
-                              ) : (
-                                <>
-                                  <Plus className="size-3" /> Insert at Cursor
-                                </>
-                              )}
-                            </Button>
-                          </div>
-
-                          <div className="rounded-xl border border-border/60 bg-card p-2 pointer-events-none">
-                            <EconomicsDiagram spec={entry.spec} title={entry.title} className="w-full max-h-36" />
-                          </div>
-
-                          <div className="flex items-center justify-between text-[11px] text-muted-foreground">
-                            <span className="italic line-clamp-1">{entry.represents}</span>
-                            <span className="text-[10px] text-primary/70 font-mono shrink-0">Drag to position ↗</span>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Slide-out Handwriting OCR Drawer */}
-          {ocrDrawerOpen && (
-            <div
-              className="fixed inset-0 z-50 flex justify-end bg-background/70 backdrop-blur-xs animate-in fade-in duration-200"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setOcrDrawerOpen(false);
-              }}
-            >
-              <div className="w-full max-w-full sm:max-w-xl md:max-w-2xl lg:max-w-3xl bg-card border-l border-border h-full flex flex-col shadow-2xl p-4 sm:p-6 space-y-4 animate-in slide-in-from-right duration-300">
-                <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="size-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                      <Camera className="size-4.5" />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-foreground">Import Handwriting Scanner</h3>
-                      <p className="text-xs text-muted-foreground">Transcribe handwritten exam pages directly into candidate script</p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setOcrDrawerOpen(false)}
-                    className="size-8 rounded-xl cursor-pointer"
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-                <div className="flex-1 overflow-y-auto pr-1">
-                  <HandwritingUpload
-                    hint={question}
-                    onText={(text) => {
-                      const sanitized = stripEmptyAndBrokenDiagramTags(cleanMathDollarSigns(text));
-                      const formatted = autoParagraphText(sanitized);
-                      setEssayText((current: string) => (current.trim() ? `${current.trim()}\n\n${formatted}` : formatted));
-                      setWritingCheck(null);
-                      setOcrDrawerOpen(false);
-                      toast.success("Handwriting transcribed into candidate script!");
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Slide-out Mark Scheme Vision Drawer */}
-          {markSchemeDrawerOpen && (
-            <div
-              className="fixed inset-0 z-50 flex justify-end bg-background/70 backdrop-blur-xs animate-in fade-in duration-200"
-              onClick={(e) => {
-                if (e.target === e.currentTarget) setMarkSchemeDrawerOpen(false);
-              }}
-            >
-              <div className="w-full max-w-full sm:max-w-xl md:max-w-2xl bg-card border-l border-border h-full flex flex-col shadow-2xl p-4 sm:p-6 space-y-4 animate-in slide-in-from-right duration-300">
-                <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="size-8 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                      <FileText className="size-4.5" />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-foreground">Vision Mark Scheme</h3>
-                      <p className="text-xs text-muted-foreground">Attach screenshots of official Cambridge mark scheme</p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setMarkSchemeDrawerOpen(false)}
-                    className="size-8 rounded-xl cursor-pointer"
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-                <div className="flex-1 overflow-y-auto space-y-3">
-                  <p className="text-xs text-muted-foreground">
-                    Paste a screenshot of the official mark scheme page. The examiner will read it directly during evaluation alongside the Cambridge Knowledge Base.
-                  </p>
-                  <MarkSchemeScreenshots
-                    images={markSchemeImages}
-                    onAdd={(img) => setMarkSchemeImages((current) => [...current, img])}
-                    onRemove={(id) =>
-                      setMarkSchemeImages((current) => current.filter((img) => img.id !== id))
-                    }
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Slide-out Preferences Drawer */}
-          {settingsDrawerOpen && (
-            <div className="fixed inset-0 z-50 flex justify-end bg-background/70 backdrop-blur-xs animate-in fade-in duration-200">
-              <div className="w-full max-w-md bg-card border-l border-border h-full flex flex-col shadow-2xl p-6 space-y-4 animate-in slide-in-from-right duration-300">
-                <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2">
-                    <SlidersHorizontal className="size-5 text-primary" />
-                    <div>
-                      <h3 className="font-bold text-sm text-foreground">Examiner Preferences</h3>
-                      <p className="text-xs text-muted-foreground">Audit pass and proofreading engine</p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setSettingsDrawerOpen(false)}
-                    className="size-8 rounded-xl"
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-                <div className="flex-1 overflow-y-auto space-y-4">
-                  <Toggle
-                    label="Independent audit pass"
-                    hint="A second examiner re-checks the mark to correct clustering around middle bands."
-                    checked={auditPass}
-                    onChange={setAuditPass}
-                  />
-                  <Toggle
-                    label="Spelling & grammar check"
-                    hint="Quick proofreading pass before marking. Never alters economic marks."
-                    checked={spellCheckEnabled}
-                    onChange={(value) => {
-                      setSpellCheckEnabled(value);
-                      if (!value) {
-                        setWritingCheck(null);
-                        setCheckedTextSnapshot(null);
-                      }
-                    }}
-                  />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* In-Text Diagram SVG Preview Modal */}
-          {previewDiagram && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4 sm:p-6 overflow-y-auto animate-in fade-in duration-200">
-              <div className="w-full max-w-2xl bg-card border border-border rounded-3xl shadow-2xl p-6 sm:p-8 space-y-4 max-h-[90vh] overflow-y-auto animate-in zoom-in-95 duration-200">
-                <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <Images className="size-5 text-primary" />
-                    <div>
-                      <h3 className="font-bold text-base text-foreground">{previewDiagram.title}</h3>
-                      <p className="text-xs text-muted-foreground font-mono">
-                        {previewDiagram.section} · {previewDiagram.topic} · Cambridge 9708 Standard
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setPreviewDiagram(null)}
-                    className="size-8 rounded-xl cursor-pointer"
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-                {previewDiagram.id.startsWith("custom-") || (previewDiagram.spec as any)?.type === "custom" ? (
-                  <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-6 space-y-3">
-                    <div className="flex items-center gap-2">
-                      <Sparkles className="size-5 text-primary" />
-                      <span className="font-bold text-sm text-foreground">Candidate-Drawn Custom Diagram</span>
-                    </div>
-                    <p className="text-xs text-muted-foreground leading-relaxed">
-                      This diagram was referenced directly in the candidate script. Cambridge 9708 examiners award full AO2 analysis marks for candidate-drawn diagrams based on:
-                    </p>
-                    <ul className="list-disc list-inside text-xs text-foreground/90 space-y-1.5 pl-1">
-                      <li>Correct labelling of vertical and horizontal axes</li>
-                      <li>Accurate curve trajectories, initial equilibria, and shifts</li>
-                      <li>Directional shift arrows and equilibrium points (e.g. P1 to P2, Q1 to Q2)</li>
-                      <li>Direct integration with analytical chains of reasoning in surrounding text</li>
-                    </ul>
-                  </div>
-                ) : (
-                  <>
-                    <div className="rounded-2xl border border-border/70 bg-background p-4 shadow-inner overflow-hidden">
-                      <EconomicsDiagram spec={previewDiagram.spec} title={previewDiagram.title} className="w-full max-h-72" />
-                    </div>
-                    <div className="space-y-2 text-xs">
-                      <div className="rounded-xl bg-muted/30 border border-border/60 p-3 space-y-1">
-                        <span className="font-semibold text-foreground">Economic Representation:</span>
-                        <p className="text-muted-foreground leading-relaxed">{previewDiagram.represents}</p>
-                      </div>
-                      <div className="rounded-xl bg-primary/[0.04] border border-primary/20 p-3 space-y-1">
-                        <span className="font-semibold text-primary">Cambridge Examiner Criteria:</span>
-                        <p className="text-muted-foreground leading-relaxed">{previewDiagram.whyUsed}</p>
-                      </div>
-                    </div>
-                  </>
-                )}
-                <div className="pt-2 flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setPreviewDiagram(null)}
-                    className="rounded-xl text-xs cursor-pointer"
-                  >
-                    Close
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      insertDiagramAtCursor(previewDiagram);
-                      setPreviewDiagram(null);
-                    }}
-                    className="rounded-xl text-xs bg-primary text-primary-foreground font-semibold gap-1.5 cursor-pointer"
-                  >
-                    <Plus className="size-3.5" /> Insert into Script Again
-                  </Button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* 1-Click Diagram Paragraph Placement Modal */}
-          {placementPickerDiagram && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-background/80 backdrop-blur-xs p-4 overflow-y-auto animate-in fade-in duration-200">
-              <div className="w-full max-w-lg bg-card border border-border rounded-3xl shadow-2xl p-5 sm:p-6 space-y-4 max-h-[85vh] overflow-y-auto animate-in zoom-in-95 duration-200">
-                <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="size-7 rounded-lg bg-primary/10 flex items-center justify-center text-primary">
-                      <Images className="size-4" />
-                    </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-foreground">Choose Paragraph Placement</h3>
-                      <p className="text-xs text-muted-foreground font-mono">
-                        Positioning (Diagram: {placementPickerDiagram.title})
-                      </p>
-                    </div>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => setPlacementPickerDiagram(null)}
-                    className="size-8 rounded-xl"
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </div>
-
-                <p className="text-xs text-muted-foreground">
-                  Select where in your analytical flow this diagram should be placed and evaluated:
-                </p>
-
-                <div className="space-y-2 max-h-[50vh] overflow-y-auto pr-1">
-                  <button
-                    type="button"
-                    onClick={() => handleDropAtSlot(0, placementPickerDiagram.title, placementPickerDiagram.id)}
-                    className="w-full text-left p-3 rounded-xl border border-dashed border-border/70 hover:border-primary/50 hover:bg-primary/5 transition-all flex items-center justify-between group cursor-pointer"
-                  >
-                    <span className="text-xs font-semibold text-foreground group-hover:text-primary">
-                      ＋ Place at Beginning (Before Paragraph 1)
-                    </span>
-                    <Badge variant="outline" className="text-[10px] text-muted-foreground font-mono">
-                      Beginning
-                    </Badge>
-                  </button>
-
-                  {textParagraphs.map((para, pIdx) => (
-                    <div key={pIdx} className="space-y-1.5 pt-1">
-                      <div className="p-2.5 rounded-lg bg-muted/30 border border-border/50 text-[11px] text-muted-foreground line-clamp-2 italic">
-                        Paragraph {pIdx + 1}: "{para.raw}"
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDropAtSlot(pIdx + 1, placementPickerDiagram.title, placementPickerDiagram.id)}
-                        className="w-full text-left p-2.5 rounded-xl border border-dashed border-border/70 hover:border-emerald-500/60 hover:bg-emerald-500/5 transition-all flex items-center justify-between group cursor-pointer"
-                      >
-                        <span className="text-xs font-semibold text-foreground group-hover:text-emerald-400">
-                          ＋ Insert after Paragraph {pIdx + 1} {pIdx + 1 < textParagraphs.length ? `(Before Paragraph ${pIdx + 2})` : "(At end of essay)"}
-                        </span>
-                        <Badge variant="outline" className="text-[10px] text-emerald-400/80 font-mono">
-                          After Para {pIdx + 1}
-                        </Badge>
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-          )}
-
-          <DiagramCheckDialog
-            open={diagramPromptOpen}
-            onOpenChange={setDiagramPromptOpen}
-            question={question}
-            essayText={essayText}
-            onAddDiagram={() => {
-              setDiagramPromptOpen(false);
-              setDiagramDrawerOpen(true);
-            }}
-            onProceedAnyway={() => handleMarkClick({ skipDiagramCheck: true })}
-          />
-
-          <Dialog open={tariffMismatchOpen} onOpenChange={setTariffMismatchOpen}>
-            <DialogContent className="sm:max-w-md rounded-2xl border-amber-500/40">
-              <DialogHeader>
-                <DialogTitle className="flex items-center gap-2 text-base font-bold">
-                  <AlertTriangle className="size-4 text-amber-400 shrink-0" />
-                  Confirm Question Mark Tariff
-                </DialogTitle>
-                <DialogDescription className="text-xs leading-relaxed pt-1">
-                  {activeTariffMismatch?.message ||
-                    "Your selected mark tariff does not match the Cambridge command words in this question."}
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter className="flex flex-col sm:flex-row gap-2 pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setTariffMismatchOpen(false);
-                    handleMarkClick({ skipTariffCheck: true });
-                  }}
-                  className="text-xs rounded-xl cursor-pointer"
-                >
-                  Keep {maxMark}M Tariff &amp; Grade
-                </Button>
-                {activeTariffMismatch && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => {
-                      const suggested = activeTariffMismatch.suggestedCategory;
-                      manualTariffQuestionRef.current = null;
-                      setEssayCategory(suggested);
-                      setTariffMismatchOpen(false);
-                      handleMarkClick({ skipTariffCheck: true, overrideCategory: suggested });
-                    }}
-                    className="text-xs font-bold rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground cursor-pointer"
-                  >
-                    Switch to {detectedTariff?.maxMark ?? 8}M &amp; Grade
-                  </Button>
-                )}
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
-
-      <InSituTour
-        isOpen={isTourOpen}
-        onClose={() => {
-          setIsTourOpen(false);
-          try {
-            localStorage.setItem("marginal_grade_tour_seen", "true");
-            localStorage.setItem("marginal_grade_tour_seen_v2", "true");
-          } catch {}
-        }}
-        onComplete={() => {
-          setIsTourOpen(false);
-          try {
-            localStorage.setItem("marginal_grade_tour_seen", "true");
-            localStorage.setItem("marginal_grade_tour_seen_v2", "true");
-          } catch {}
-        }}
-        steps={tourSteps}
-        onActionClick={() => {
-          handleSelectSample(SAMPLE_ESSAYS[0]);
-          setIsTourOpen(false);
-          try {
-            localStorage.setItem("marginal_grade_tour_seen", "true");
-            localStorage.setItem("marginal_grade_tour_seen_v2", "true");
-          } catch {}
-        }}
-        actionButtonLabel="⚡ Load 12M Sample Essay"
-      />
-    </>
-  );
-}
-
-function WritingCheckPanel({ check, onAccept }: { check: WritingCheck; onAccept: () => void }) {
-  const isClean = check.clean || check.issues.length === 0;
-
-  if (isClean) {
-    return (
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-emerald-600/30 bg-emerald-600/5 p-3 text-sm text-emerald-700 dark:text-emerald-400">
-        <div className="flex items-center gap-2">
-          <CheckCircle2 className="size-4 shrink-0" />
-          <span>
-            {check.engine === "in_house" ? "In-House Engine: " : "AI Proofread: "}
-            No spelling, grammar, or terminology issues found — ready to mark.
-          </span>
-        </div>
-        <Badge variant="outline" className="border-emerald-500/40 text-emerald-600 text-[10px] font-mono">
-          {check.engine === "in_house" ? "0ms Verified" : "AI Clean"}
-        </Badge>
-      </div>
-    );
-  }
-
-  return (
-    <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3.5">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 text-sm font-semibold text-amber-700 dark:text-amber-400">
-          <AlertCircle className="size-4 shrink-0" />
-          <span>
-            {check.issues.length} {check.engine === "in_house" ? "In-House" : "AI"} suggestion{check.issues.length === 1 ? "" : "s"} found
-          </span>
-        </div>
-        <Badge variant="outline" className="text-[10px] bg-background/80 font-mono">
-          {check.engine === "in_house" ? "⚡ Cambridge Whitelisted" : "✨ AI Proofreader"}
-        </Badge>
-      </div>
-
-      <ul className="max-h-56 space-y-2 overflow-y-auto text-xs pr-1">
-        {check.issues.map((issue, index) => (
-          <li key={index} className="rounded-md border border-border bg-background p-2.5 space-y-1 shadow-2xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="outline" className="text-[10px] capitalize font-mono">
-                {issue.type}
-              </Badge>
-              <span className="text-destructive font-mono line-through font-medium">{issue.original}</span>
-              <span className="text-muted-foreground">→</span>
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono">{issue.suggestion}</span>
-            </div>
-            {issue.explanation && (
-              <p className="text-[11px] text-foreground font-medium">{issue.explanation}</p>
-            )}
-            {issue.context ? (
-              <p className="text-[11px] text-muted-foreground italic">"{issue.context}"</p>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-
-      <div className="flex items-center justify-between pt-1 border-t border-border/60">
-        <Button type="button" size="sm" onClick={onAccept} className="h-8 text-xs font-semibold">
-          Apply corrections ({check.issues.length})
-        </Button>
-        <span className="text-[11px] text-muted-foreground">
-          Economics content &amp; marks are never altered.
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function Toggle({
-  label,
-  hint,
-  checked,
-  onChange,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  onChange: (value: boolean) => void;
-}) {
-  return (
-    <div className="flex items-start justify-between gap-4">
-      <div>
-        <p className="text-sm font-medium">{label}</p>
-        <p className="text-xs text-muted-foreground">{hint}</p>
-      </div>
-      <Switch checked={checked} onCheckedChange={onChange} />
     </div>
   );
 }

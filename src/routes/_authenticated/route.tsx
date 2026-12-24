@@ -5,6 +5,7 @@ import { Megaphone, PauseCircle, Wrench, X } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { AppShell } from "@/components/app/app-shell";
+import { SubjectProvider } from "@/lib/subjects/context";
 import { OnboardingTutorial } from "@/components/app/onboarding-tutorial";
 import { AuthenticatedPlatformTourHost } from "@/components/app/platform-tour-video";
 import { PrivacyConsent } from "@/components/app/privacy-consent";
@@ -151,17 +152,18 @@ function AuthenticatedLayout() {
     : undefined;
 
   return (
-    <FeatureTutorialProvider canAutoTrigger={!initialOnboardingActive && privacyResolved}>
-      <AppShell
-        role={resolvedRole}
-        name={resolvedName}
-        school={data?.school || (user.user_metadata as any)?.school || null}
-        avatarUrl={data?.avatarUrl || (user.user_metadata as any)?.avatar_url || null}
-        bio={data?.bio}
-        birthday={data?.birthday}
-        userId={user.id}
-        subscription={userSub}
-      >
+    <SubjectProvider>
+      <FeatureTutorialProvider canAutoTrigger={!initialOnboardingActive && privacyResolved}>
+        <AppShell
+          role={resolvedRole}
+          name={resolvedName}
+          school={data?.school || (user.user_metadata as any)?.school || null}
+          avatarUrl={data?.avatarUrl || (user.user_metadata as any)?.avatar_url || null}
+          bio={data?.bio}
+          birthday={data?.birthday}
+          userId={user.id}
+          subscription={userSub}
+        >
         {showAnnouncement && announcement && (
           <div
             className={cn(
@@ -212,7 +214,7 @@ function AuthenticatedLayout() {
             </h1>
             <p className="text-sm text-muted-foreground leading-relaxed">
               {controls?.maintenance?.message ||
-                "We are upgrading our Cambridge 9708 engines. Please check back in a few minutes."}
+                "We are upgrading Marginal's study and grading engines. Please check back in a few minutes."}
             </p>
             <Button variant="outline" size="sm" onClick={() => window.location.reload()}>
               Check again
@@ -249,7 +251,8 @@ function AuthenticatedLayout() {
           userId={user.id}
           canAutoShow={Boolean(privacyResolved && data !== undefined && !initialOnboardingActive)}
         />
-      </AppShell>
-    </FeatureTutorialProvider>
+        </AppShell>
+      </FeatureTutorialProvider>
+    </SubjectProvider>
   );
 }

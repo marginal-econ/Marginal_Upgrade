@@ -33,13 +33,17 @@ import { Route as AuthenticatedDiagramLabRouteImport } from './routes/_authentic
 import { Route as AuthenticatedDiagramsRouteImport } from './routes/_authenticated/diagrams'
 import { Route as AuthenticatedEssayGeneratorRouteImport } from './routes/_authenticated/essay-generator'
 import { Route as AuthenticatedExamplesRouteImport } from './routes/_authenticated/examples'
+import { Route as AuthenticatedFlashcardsRouteImport } from './routes/_authenticated/flashcards'
 import { Route as AuthenticatedFullPaperRouteImport } from './routes/_authenticated/full-paper'
 import { Route as AuthenticatedGradeRouteImport } from './routes/_authenticated/grade'
 import { Route as AuthenticatedKnowledgeRouteImport } from './routes/_authenticated/knowledge'
+import { Route as AuthenticatedLearnRouteImport } from './routes/_authenticated/learn'
 import { Route as AuthenticatedLiveExaminerRouteImport } from './routes/_authenticated/live-examiner'
 import { Route as AuthenticatedMcqRouteImport } from './routes/_authenticated/mcq'
 import { Route as AuthenticatedMcqLiveRouteImport } from './routes/_authenticated/mcq-live'
 import { Route as AuthenticatedMcqPapersAdminRouteImport } from './routes/_authenticated/mcq-papers-admin'
+import { Route as AuthenticatedNotesRouteImport } from './routes/_authenticated/notes'
+import { Route as AuthenticatedOnboardingRouteImport } from './routes/_authenticated/onboarding'
 import { Route as AuthenticatedPracticeRouteImport } from './routes/_authenticated/practice'
 import { Route as AuthenticatedQuestionBankRouteImport } from './routes/_authenticated/question-bank'
 import { Route as AuthenticatedResponseStructureRouteImport } from './routes/_authenticated/response-structure'
@@ -181,6 +185,11 @@ const AuthenticatedExamplesRoute = AuthenticatedExamplesRouteImport.update({
   path: '/examples',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedFlashcardsRoute = AuthenticatedFlashcardsRouteImport.update({
+  id: '/flashcards',
+  path: '/flashcards',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedFullPaperRoute = AuthenticatedFullPaperRouteImport.update({
   id: '/full-paper',
   path: '/full-paper',
@@ -194,6 +203,11 @@ const AuthenticatedGradeRoute = AuthenticatedGradeRouteImport.update({
 const AuthenticatedKnowledgeRoute = AuthenticatedKnowledgeRouteImport.update({
   id: '/knowledge',
   path: '/knowledge',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedLearnRoute = AuthenticatedLearnRouteImport.update({
+  id: '/learn',
+  path: '/learn',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
 const AuthenticatedLiveExaminerRoute =
@@ -218,6 +232,16 @@ const AuthenticatedMcqPapersAdminRoute =
     path: '/mcq-papers-admin',
     getParentRoute: () => AuthenticatedRouteRoute,
   } as any)
+const AuthenticatedNotesRoute = AuthenticatedNotesRouteImport.update({
+  id: '/notes',
+  path: '/notes',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
+const AuthenticatedOnboardingRoute = AuthenticatedOnboardingRouteImport.update({
+  id: '/onboarding',
+  path: '/onboarding',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedPracticeRoute = AuthenticatedPracticeRouteImport.update({
   id: '/practice',
   path: '/practice',
@@ -327,13 +351,17 @@ export interface FileRoutesByFullPath {
   '/diagrams': typeof AuthenticatedDiagramsRoute
   '/essay-generator': typeof AuthenticatedEssayGeneratorRoute
   '/examples': typeof AuthenticatedExamplesRoute
+  '/flashcards': typeof AuthenticatedFlashcardsRoute
   '/full-paper': typeof AuthenticatedFullPaperRoute
   '/grade': typeof AuthenticatedGradeRoute
   '/knowledge': typeof AuthenticatedKnowledgeRoute
+  '/learn': typeof AuthenticatedLearnRoute
   '/live-examiner': typeof AuthenticatedLiveExaminerRoute
   '/mcq': typeof AuthenticatedMcqRoute
   '/mcq-live': typeof AuthenticatedMcqLiveRoute
   '/mcq-papers-admin': typeof AuthenticatedMcqPapersAdminRoute
+  '/notes': typeof AuthenticatedNotesRoute
+  '/onboarding': typeof AuthenticatedOnboardingRoute
   '/practice': typeof AuthenticatedPracticeRoute
   '/question-bank': typeof AuthenticatedQuestionBankRoute
   '/response-structure': typeof AuthenticatedResponseStructureRoute
@@ -374,13 +402,17 @@ export interface FileRoutesByTo {
   '/diagrams': typeof AuthenticatedDiagramsRoute
   '/essay-generator': typeof AuthenticatedEssayGeneratorRoute
   '/examples': typeof AuthenticatedExamplesRoute
+  '/flashcards': typeof AuthenticatedFlashcardsRoute
   '/full-paper': typeof AuthenticatedFullPaperRoute
   '/grade': typeof AuthenticatedGradeRoute
   '/knowledge': typeof AuthenticatedKnowledgeRoute
+  '/learn': typeof AuthenticatedLearnRoute
   '/live-examiner': typeof AuthenticatedLiveExaminerRoute
   '/mcq': typeof AuthenticatedMcqRoute
   '/mcq-live': typeof AuthenticatedMcqLiveRoute
   '/mcq-papers-admin': typeof AuthenticatedMcqPapersAdminRoute
+  '/notes': typeof AuthenticatedNotesRoute
+  '/onboarding': typeof AuthenticatedOnboardingRoute
   '/practice': typeof AuthenticatedPracticeRoute
   '/question-bank': typeof AuthenticatedQuestionBankRoute
   '/response-structure': typeof AuthenticatedResponseStructureRoute
@@ -423,13 +455,17 @@ export interface FileRoutesById {
   '/_authenticated/diagrams': typeof AuthenticatedDiagramsRoute
   '/_authenticated/essay-generator': typeof AuthenticatedEssayGeneratorRoute
   '/_authenticated/examples': typeof AuthenticatedExamplesRoute
+  '/_authenticated/flashcards': typeof AuthenticatedFlashcardsRoute
   '/_authenticated/full-paper': typeof AuthenticatedFullPaperRoute
   '/_authenticated/grade': typeof AuthenticatedGradeRoute
   '/_authenticated/knowledge': typeof AuthenticatedKnowledgeRoute
+  '/_authenticated/learn': typeof AuthenticatedLearnRoute
   '/_authenticated/live-examiner': typeof AuthenticatedLiveExaminerRoute
   '/_authenticated/mcq': typeof AuthenticatedMcqRoute
   '/_authenticated/mcq-live': typeof AuthenticatedMcqLiveRoute
   '/_authenticated/mcq-papers-admin': typeof AuthenticatedMcqPapersAdminRoute
+  '/_authenticated/notes': typeof AuthenticatedNotesRoute
+  '/_authenticated/onboarding': typeof AuthenticatedOnboardingRoute
   '/_authenticated/practice': typeof AuthenticatedPracticeRoute
   '/_authenticated/question-bank': typeof AuthenticatedQuestionBankRoute
   '/_authenticated/response-structure': typeof AuthenticatedResponseStructureRoute
@@ -472,13 +508,17 @@ export interface FileRouteTypes {
     | '/diagrams'
     | '/essay-generator'
     | '/examples'
+    | '/flashcards'
     | '/full-paper'
     | '/grade'
     | '/knowledge'
+    | '/learn'
     | '/live-examiner'
     | '/mcq'
     | '/mcq-live'
     | '/mcq-papers-admin'
+    | '/notes'
+    | '/onboarding'
     | '/practice'
     | '/question-bank'
     | '/response-structure'
@@ -519,13 +559,17 @@ export interface FileRouteTypes {
     | '/diagrams'
     | '/essay-generator'
     | '/examples'
+    | '/flashcards'
     | '/full-paper'
     | '/grade'
     | '/knowledge'
+    | '/learn'
     | '/live-examiner'
     | '/mcq'
     | '/mcq-live'
     | '/mcq-papers-admin'
+    | '/notes'
+    | '/onboarding'
     | '/practice'
     | '/question-bank'
     | '/response-structure'
@@ -567,13 +611,17 @@ export interface FileRouteTypes {
     | '/_authenticated/diagrams'
     | '/_authenticated/essay-generator'
     | '/_authenticated/examples'
+    | '/_authenticated/flashcards'
     | '/_authenticated/full-paper'
     | '/_authenticated/grade'
     | '/_authenticated/knowledge'
+    | '/_authenticated/learn'
     | '/_authenticated/live-examiner'
     | '/_authenticated/mcq'
     | '/_authenticated/mcq-live'
     | '/_authenticated/mcq-papers-admin'
+    | '/_authenticated/notes'
+    | '/_authenticated/onboarding'
     | '/_authenticated/practice'
     | '/_authenticated/question-bank'
     | '/_authenticated/response-structure'
@@ -777,6 +825,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedExamplesRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/flashcards': {
+      id: '/_authenticated/flashcards'
+      path: '/flashcards'
+      fullPath: '/flashcards'
+      preLoaderRoute: typeof AuthenticatedFlashcardsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/full-paper': {
       id: '/_authenticated/full-paper'
       path: '/full-paper'
@@ -796,6 +851,13 @@ declare module '@tanstack/react-router' {
       path: '/knowledge'
       fullPath: '/knowledge'
       preLoaderRoute: typeof AuthenticatedKnowledgeRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/learn': {
+      id: '/_authenticated/learn'
+      path: '/learn'
+      fullPath: '/learn'
+      preLoaderRoute: typeof AuthenticatedLearnRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/live-examiner': {
@@ -824,6 +886,20 @@ declare module '@tanstack/react-router' {
       path: '/mcq-papers-admin'
       fullPath: '/mcq-papers-admin'
       preLoaderRoute: typeof AuthenticatedMcqPapersAdminRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/notes': {
+      id: '/_authenticated/notes'
+      path: '/notes'
+      fullPath: '/notes'
+      preLoaderRoute: typeof AuthenticatedNotesRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
+    '/_authenticated/onboarding': {
+      id: '/_authenticated/onboarding'
+      path: '/onboarding'
+      fullPath: '/onboarding'
+      preLoaderRoute: typeof AuthenticatedOnboardingRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
     '/_authenticated/practice': {
@@ -948,13 +1024,17 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDiagramsRoute: typeof AuthenticatedDiagramsRoute
   AuthenticatedEssayGeneratorRoute: typeof AuthenticatedEssayGeneratorRoute
   AuthenticatedExamplesRoute: typeof AuthenticatedExamplesRoute
+  AuthenticatedFlashcardsRoute: typeof AuthenticatedFlashcardsRoute
   AuthenticatedFullPaperRoute: typeof AuthenticatedFullPaperRoute
   AuthenticatedGradeRoute: typeof AuthenticatedGradeRoute
   AuthenticatedKnowledgeRoute: typeof AuthenticatedKnowledgeRoute
+  AuthenticatedLearnRoute: typeof AuthenticatedLearnRoute
   AuthenticatedLiveExaminerRoute: typeof AuthenticatedLiveExaminerRoute
   AuthenticatedMcqRoute: typeof AuthenticatedMcqRoute
   AuthenticatedMcqLiveRoute: typeof AuthenticatedMcqLiveRoute
   AuthenticatedMcqPapersAdminRoute: typeof AuthenticatedMcqPapersAdminRoute
+  AuthenticatedNotesRoute: typeof AuthenticatedNotesRoute
+  AuthenticatedOnboardingRoute: typeof AuthenticatedOnboardingRoute
   AuthenticatedPracticeRoute: typeof AuthenticatedPracticeRoute
   AuthenticatedQuestionBankRoute: typeof AuthenticatedQuestionBankRoute
   AuthenticatedResponseStructureRoute: typeof AuthenticatedResponseStructureRoute
@@ -984,13 +1064,17 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDiagramsRoute: AuthenticatedDiagramsRoute,
   AuthenticatedEssayGeneratorRoute: AuthenticatedEssayGeneratorRoute,
   AuthenticatedExamplesRoute: AuthenticatedExamplesRoute,
+  AuthenticatedFlashcardsRoute: AuthenticatedFlashcardsRoute,
   AuthenticatedFullPaperRoute: AuthenticatedFullPaperRoute,
   AuthenticatedGradeRoute: AuthenticatedGradeRoute,
   AuthenticatedKnowledgeRoute: AuthenticatedKnowledgeRoute,
+  AuthenticatedLearnRoute: AuthenticatedLearnRoute,
   AuthenticatedLiveExaminerRoute: AuthenticatedLiveExaminerRoute,
   AuthenticatedMcqRoute: AuthenticatedMcqRoute,
   AuthenticatedMcqLiveRoute: AuthenticatedMcqLiveRoute,
   AuthenticatedMcqPapersAdminRoute: AuthenticatedMcqPapersAdminRoute,
+  AuthenticatedNotesRoute: AuthenticatedNotesRoute,
+  AuthenticatedOnboardingRoute: AuthenticatedOnboardingRoute,
   AuthenticatedPracticeRoute: AuthenticatedPracticeRoute,
   AuthenticatedQuestionBankRoute: AuthenticatedQuestionBankRoute,
   AuthenticatedResponseStructureRoute: AuthenticatedResponseStructureRoute,
