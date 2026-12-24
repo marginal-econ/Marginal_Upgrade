@@ -118,7 +118,7 @@ function MinimalHomePage() {
               }
             }}
             rows={2}
-            placeholder={`Paste a ${spec.name} exam question to grade, or ask a concept to learn...`}
+            placeholder={`Paste an ${spec.name} exam question to grade, or ask a concept to learn...`}
             className="w-full resize-none bg-transparent text-sm text-foreground placeholder:text-muted-foreground/70 focus:outline-none px-1 py-1"
           />
           <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/40">
